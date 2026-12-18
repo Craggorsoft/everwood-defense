@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://everwooddefshellshot"]
+
+[ext_resource type="Script" path="res://tests/shell_shot.gd" id="1"]
+
+[node name="ShellShot" type="Node"]
+script = ExtResource("1")

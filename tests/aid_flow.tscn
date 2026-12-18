@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://everwooddefaidflow"]
+
+[ext_resource type="Script" path="res://tests/aid_flow.gd" id="1"]
+
+[node name="AidFlow" type="Node"]
+script = ExtResource("1")
