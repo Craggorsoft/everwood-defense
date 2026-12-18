@@ -927,7 +927,7 @@ func _centre_panel(p: PanelContainer) -> void:
 	# (the v0.17 title panel grew 560 -> 928 wide this way).
 	if p.has_meta("want_size"):
 		p.size = p.get_meta("want_size")
-	p.position = Vector2((VIEW.x - p.size.x) / 2.0, (VIEW.y - p.size.y) / 2.0)
+	p.position = Vector2((VIEW.x - p.size.x) / 2.0, (VIEW.y - p.size.y) / 2.0 + float(p.get_meta("y_off", 0.0)))
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -1425,7 +1425,9 @@ const SHOP_INFO := {
 }
 
 func _build_aidpick(layer: CanvasLayer) -> void:
-	aid_panel = _panel(layer, 940, 640)
+	aid_panel = _panel(layer, 940, 656)
+	# Sit below the HUD's second line (ARCHERS) rather than dead centre.
+	aid_panel.set_meta("y_off", 40.0)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 7)
 	aid_panel.add_child(vb)
@@ -1441,9 +1443,9 @@ func _build_aidpick(layer: CanvasLayer) -> void:
 	talk.add_theme_constant_override("separation", 14)
 	vb.add_child(talk)
 	aid_portrait = Control.new()
-	aid_portrait.custom_minimum_size = Vector2(92, 92)
+	aid_portrait.custom_minimum_size = Vector2(124, 124)
 	aid_portrait.draw.connect(func():
-		EverwoodPortraits.draw_medallion(aid_portrait, aid_speaker, aid_portrait.size * 0.5, 42.0, 0.6 + 0.4 * sin(time_s * 2.0)))
+		EverwoodPortraits.draw_medallion(aid_portrait, aid_speaker, aid_portrait.size * 0.5, 60.0, 0.6 + 0.4 * sin(time_s * 2.0)))
 	talk.add_child(aid_portrait)
 	aid_line_label = _mk_label("", 17, Color("#f2e3c2"))
 	aid_line_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1494,7 +1496,8 @@ func _build_aidpick(layer: CanvasLayer) -> void:
 	_unwrap_labels(aid_panel)
 	for l in [aid_line_label, aid_note_label]:
 		(l as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	aid_line_label.custom_minimum_size = Vector2(770, 92)
+	aid_line_label.custom_minimum_size = Vector2(740, 124)
+	aid_line_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	aid_note_label.custom_minimum_size = Vector2(880, 44)
 	aid_panel.visible = false
 

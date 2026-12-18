@@ -6,6 +6,39 @@ extends RefCounted
 ## carved emblem — drawn with plain CanvasItem calls so it scales cleanly
 ## anywhere: the intermission panel, the How to Play page, the prologue.
 
+## Painted portraits (v2.0.1): SpriteCook pixel busts in sprites/portraits,
+## resampled once to the medallion's inlay and masked to a circle. When a
+## portrait is missing the carved emblem is drawn instead.
+static var _cache := {}
+
+static func portrait(id: String, px: int) -> Texture2D:
+	var key := "%s@%d" % [id, px]
+	if _cache.has(key):
+		return _cache[key]
+	var path := "res://sprites/portraits/%s.png" % id
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		var src := load(path) as Texture2D
+		if src != null:
+			var img := src.get_image()
+			if img != null:
+				img = img.duplicate()
+				if img.is_compressed():
+					img.decompress()
+				img.convert(Image.FORMAT_RGBA8)
+				img.resize(px, px, Image.INTERPOLATE_LANCZOS)
+				var h := px * 0.5
+				for y in px:
+					for x in px:
+						var d := Vector2(x + 0.5 - h, y + 0.5 - h).length()
+						if d > h:
+							var col := img.get_pixel(x, y)
+							col.a *= clampf(1.0 - (d - h), 0.0, 1.0)
+							img.set_pixel(x, y, col)
+				tex = ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
 static func draw_medallion(ci: CanvasItem, id: String, c: Vector2, r: float, glow := 0.0) -> void:
 	var info: Dictionary = EverwoodStory.COMPANIONS.get(id, {})
 	var tint := Color(str(info.get("color", "#9fd8cf")))
@@ -28,7 +61,15 @@ static func draw_medallion(ci: CanvasItem, id: String, c: Vector2, r: float, glo
 	var g := c + Vector2(0, -r * 0.93)
 	var gs := r * 0.11
 	ci.draw_colored_polygon(PackedVector2Array([g + Vector2(0, -gs), g + Vector2(gs, 0), g + Vector2(0, gs), g + Vector2(-gs, 0)]), Color("#3fd8c2"))
-	_emblem(ci, str(info.get("emblem", "eye")), c, r * 0.5, tint.lightened(0.45))
+	var px := int(round(r * 1.6))
+	var tex := portrait(id, px)
+	if tex != null:
+		ci.draw_texture_rect(tex, Rect2(c - Vector2(px, px) * 0.5, Vector2(px, px)), false)
+		# A carved lip over the portrait's edge, lit along the top
+		ci.draw_arc(c, r * 0.80 + 1.0, 0.0, TAU, 64, Color("#2a1b10"), 3.0)
+		ci.draw_arc(c, r * 0.80 + 1.0, PI * 1.15, PI * 1.85, 24, Color(tint.lightened(0.25), 0.55), 1.5)
+	else:
+		_emblem(ci, str(info.get("emblem", "eye")), c, r * 0.5, tint.lightened(0.45))
 
 static func _emblem(ci: CanvasItem, e: String, c: Vector2, s: float, col: Color) -> void:
 	var w := maxf(1.5, s * 0.12)

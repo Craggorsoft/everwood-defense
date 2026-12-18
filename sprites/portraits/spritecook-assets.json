@@ -1,0 +1,35 @@
+[
+ {
+  "asset_id": "5e1f54c7-4a70-4558-bd00-0abb86e71e07",
+  "sha12": "7ed33466714c",
+  "label": "portrait: serra"
+ },
+ {
+  "asset_id": "77ad9178-b8e4-4a1f-b533-0db11aff0357",
+  "sha12": "df3546778068",
+  "label": "portrait: pell"
+ },
+ {
+  "asset_id": "8a1f6edd-4763-461d-aeda-d3574b74ca58",
+  "sha12": "4f3409477cb8",
+  "label": "portrait: thal"
+ },
+ {
+  "asset_id": "abbc7c3e-02e3-453c-a18b-1152029550ee",
+  "sha12": "8ebcd331b26a",
+  "label": "portrait: bram"
+ },
+ {
+  "asset_id": "6703b6b7-6ba8-4d37-b87f-666ddd322185",
+  "sha12": "1cbf258a1d96",
+  "label": "portrait: edwin"
+ },
+ {
+  "asset_id": "6e02db47-88a4-407e-a03b-970e6d7fee70",
+  "label": "style guide: sprites/background.png"
+ },
+ {
+  "asset_id": "83227a76-a693-4e94-addb-7cd5241f9a37",
+  "label": "style guide: sprites/archer.png"
+ }
+]
