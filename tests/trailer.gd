@@ -130,6 +130,7 @@ func _process(delta: float) -> void:
 				while not m.boss.is_empty():
 					m.boss["phase_invuln"] = 0.0
 					m._hit_boss(Vector2(512, 180))
+				m.debug_skip_ceremony()
 				_mark("victory")
 				bot = false
 				seg = 8

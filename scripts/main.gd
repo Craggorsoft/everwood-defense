@@ -1,6 +1,22 @@
 extends Node2D
 
-## Everwood Defense — v1.1.1 (v1.0 was the store pass, launch plan P1:
+## Everwood Defense — v2.0, the overhaul. Graphics: the game renders 1:1
+## inside the re-mastered bezel with nearest filtering; a real typeface
+## and a carved wood-and-brass theme; outlined, row-lit monsters centred
+## on honest hitboxes; violet gloom bolts (teal is magic now); a living
+## ground strip; stockades with depth and scorch; and the sky walks from
+## nightfall to dawn across the twelve waves. Gameplay: a streak
+## multiplier and wave bonuses, two spell slots and streak sparks, wolf
+## raids on the stockade, gnawing rat bolts, companion ranks, climbing
+## pack-train prices, and omens in the endless watch. Feel: hit-stop,
+## death squashes, neighbour flinches, a breathing formation, boss name
+## cards and descents, boss death ceremonies that shatter the sprite, a
+## fallen-archer beat and a relief beam, and pitch-varied sound. Story:
+## a four-panel prologue, a named captain, carved companion medallions
+## with voiced lines between waves, boss arrival and fall lines, watch
+## names through the night, and Vaelith lore in the endless watch.
+##
+## Earlier history (v1.1.1 (v1.0 was the store pass, launch plan P1:
 ## version identity, How to Play, rebindable controls, shake/flash
 ## toggles. v1.1 was P2: the score — "Night Watch", the designer's pick of
 ## three Runway candidates, an 85 s seamless loop on the Ambience bus.
@@ -10,7 +26,7 @@ extends Node2D
 ## panel closes so play never inherits a menu control.
 ## v1.1.2 fixes the HUD wave label P4's true-view screenshots caught:
 ## two lines now, so "ARCHERS" can never clip off the right edge.)
-## Space Invaders, faithfully, in the Everwood universe. Decisions (the designer, Nov 9, 2026):
+## A classic fixed-shooter in the Everwood universe. Decisions (the designer, Nov 9, 2026):
 ## rocks-only cover, unnamed watch archer, gloom bolts, Wave 1 pure classic,
 ## Animated Armours (2-hit, cracked) on the front row from Wave 3 (added v0.2).
 ## Audio (v0.3): Runway-generated set approved by the designer (47 credits), mastered soft
@@ -28,7 +44,7 @@ extends Node2D
 ## a different suit. Cracked variants carry PIL-drawn cracks. Sprites live in
 ## sprites/, keyed by art-tests/key_full.py; code maps remain as fallback.
 
-const VERSION := "v1.1.2"
+const VERSION := "v2.0"
 const VIEW := Vector2(1024, 768)
 const GROUND_Y := 712.0
 const DEFENSE_LINE_Y := 652.0
@@ -41,7 +57,7 @@ const ARCHER_SPEED := 380.0
 const ARROW_SPEED := 640.0
 const BOLT_SPEEDS := {0: 330.0, 1: 255.0, 2: 255.0, 3: 235.0, 4: 235.0} # by row: bat plunging, wolf wavy, rat straight
 
-enum State { TITLE, PLAYING, WAVE_CLEAR, GAME_OVER, AID_PICK, SPLASH, VICTORY }
+enum State { TITLE, PLAYING, WAVE_CLEAR, GAME_OVER, AID_PICK, SPLASH, VICTORY, PROLOGUE }
 var state: int = State.TITLE
 var logic: DefenseLogic
 var rng := RandomNumberGenerator.new()
@@ -114,7 +130,21 @@ var spell_label: Label = null
 var aid_buttons: Array = []
 var aid_index := 0
 var drops: Array = [] # {pos, base_x, t, spell}
-var stored_spell := ""
+## Two spell slots (v2.0). stored_spell stays the public face of the
+## next spell to cast: reading it gives slot one, assigning "" empties
+## both, assigning a spell catches it (a full hand drops the oldest).
+const SPELL_SLOTS := 2
+var spell_slots: Array[String] = []
+var stored_spell: String:
+	get:
+		return spell_slots[0] if not spell_slots.is_empty() else ""
+	set(v):
+		if v == "":
+			spell_slots.clear()
+		else:
+			spell_slots.append(v)
+			while spell_slots.size() > SPELL_SLOTS:
+				spell_slots.pop_front()
 var frozen_t := 0.0
 var starfall_left := 0
 var starfall_t := 0.0
@@ -137,6 +167,61 @@ const KIND_PARTS := {
 }
 var message := ""
 var message_t := 0.0
+
+# --- v2.0 overhaul state ---
+var ui_font: Font = null
+var title_font: Font = null
+var ui_theme: Theme = null
+var hitstop_t := 0.0 # the world holds its breath on a heavy hit
+var corpses: Array = [] # {tex, pos, t} — a death squash, white then gone
+var shards: Array = [] # {tex, src, pos, vel, rot, vrot, ttl, max} — a shattered boss
+var flinch := {} # "row,col" -> {t, dir} — neighbours start at a death
+var boss_dying := {} # the boss death ceremony: {kind, tex, pos, size, t, score, wave}
+var boss_intro_t := 0.0 # name card + descent before a boss fights
+const BOSS_INTRO := 2.2
+var fallen := {} # the archer who fell: {x, t}
+var relief_t := 0.0 # the relief beam as the next archer takes the line
+var dawn_shown := 0.0 # the sky's drawn dawn, easing toward logic.dawn()
+var raider := {} # a wolf gone raiding the stockade: {row, col, x, y, phase, t, rock, from}
+var raid_t := 12.0
+var wave_lost := 0 # archers lost this wave
+var wave_cells := 0 # stockade cells standing at wave start
+var wave_t := 0.0 # seconds this wave has run
+var wave_bonus_lines: Array[String] = [] # the tally the intermission shows
+var wave_best := 0 # best streak this wave
+var wind := 0.0 # the crosswind omen's push on every arrow
+var lore_pending := ""
+var streak_spark_at := 15 # every 15 in a streak shakes a spark loose
+var lore_i := 0
+var name_panel: PanelContainer = null
+var name_edit: LineEdit = null
+var name_open := false
+var prologue_i := 0
+var prologue_t := 0.0
+var prologue_layer: CanvasLayer = null
+var prologue_head: Label = null
+var prologue_text: Label = null
+var prologue_hint: Label = null
+var aid_portrait: Control = null
+var aid_speaker := "pell"
+var aid_line_label: Label = null
+var aid_head_label: Label = null
+var aid_sub_label: Label = null
+var aid_tally_label: Label = null
+var omen_label: Label = null
+var streak_label: Label = null
+var tex_box := {} # kind -> Rect2 of opaque content inside its texture (v2.0 hitboxes)
+var tex_outline := {} # kind -> Array[Texture2D] outlined frames
+var tex_glow := {} # kind -> Texture2D soft halo (8 px pad)
+var ground_tex: Texture2D = null
+var dawn_cool_tex: Texture2D = null
+var dawn_warm_tex: Texture2D = null
+var rock_tpl := PackedByteArray()
+const ROW_GLOW := ["#8fb4ff", "#ffb070", "#ff9a6a", "#e2d8b8", "#d0dcff"]
+const BOLT_COL := Color("#b45cff")
+const BOLT_CORE := Color("#f3d6ff")
+const MOON := Vector2(29, 78) # where the painting hangs its moon (measured from the PNG)
+const SKY_COL := Color(12.0 / 255.0, 14.0 / 255.0, 43.0 / 255.0)
 var dragon_lines: Array[String] = [
 	"Its scales are stamped like coins, every one.",
 	"It was carrying coin off the deep roads.",
@@ -148,7 +233,7 @@ var scores: Array = [] # {name, score}
 var entering_initials := false
 var initials := ""
 
-var settings := {"effects": 6, "ambience": 4, "fullscreen": true, "sound": true, "bezel": true, "crt": true, "difficulty": "normal", "shake": true, "flash": true, "keys": {}}
+var settings := {"effects": 6, "ambience": 4, "fullscreen": true, "sound": true, "bezel": true, "crt": true, "difficulty": "normal", "shake": true, "flash": true, "keys": {}, "captain": "", "seen_prologue": false}
 var diff_buttons := {}
 var diff_note_label: Label
 const DIFF_NOTES := {
@@ -399,6 +484,7 @@ const SPRITES := {
 func _ready() -> void:
 	rng.randomize()
 	logic = DefenseLogic.new()
+	_build_fonts()
 	_build_textures()
 	_build_stars()
 	_load_settings()
@@ -495,6 +581,81 @@ func _leave_splash() -> void:
 	_hide_splash()
 	_show_title()
 
+## Type and theme (v2.0): Pixelify Sans for the game's voice, Cinzel for
+## its titles (both SIL OFL, licences in fonts/), and a carved
+## wood-and-brass Theme every panel wears.
+func _build_fonts() -> void:
+	ui_font = _load_font("res://fonts/pixelify-sans-latin-400-normal.woff2")
+	title_font = _load_font("res://fonts/cinzel-latin-700-normal.woff2")
+	if title_font == null:
+		title_font = ui_font
+	ui_theme = Theme.new()
+	ui_theme.default_font = ui_font
+	ui_theme.default_font_size = 16
+	var wood := Color("#3a2616")
+	var brass := Color("#c9a86a")
+	var mk := func(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+		sb.set_corner_radius_all(4)
+		sb.content_margin_left = 12
+		sb.content_margin_right = 12
+		sb.content_margin_top = 5
+		sb.content_margin_bottom = 5
+		return sb
+	ui_theme.set_stylebox("normal", "Button", mk.call(wood, Color("#6e4c2c"), 2))
+	ui_theme.set_stylebox("hover", "Button", mk.call(wood.lightened(0.12), brass, 2))
+	ui_theme.set_stylebox("pressed", "Button", mk.call(Color("#2a1b10"), Color("#ffd98a"), 2))
+	ui_theme.set_stylebox("hover_pressed", "Button", mk.call(Color("#2a1b10"), Color("#ffd98a"), 2))
+	ui_theme.set_stylebox("disabled", "Button", mk.call(Color("#21160d"), Color("#3a2a1c"), 2))
+	var focus := mk.call(Color(0, 0, 0, 0), Color("#ffd98a"), 2) as StyleBoxFlat
+	focus.draw_center = false
+	focus.expand_margin_left = 3
+	focus.expand_margin_right = 3
+	focus.expand_margin_top = 3
+	focus.expand_margin_bottom = 3
+	ui_theme.set_stylebox("focus", "Button", focus)
+	for t in ["Button", "CheckBox"]:
+		ui_theme.set_color("font_color", t, Color("#f2e3c2"))
+		ui_theme.set_color("font_hover_color", t, Color("#ffd98a"))
+		ui_theme.set_color("font_pressed_color", t, Color("#ffd98a"))
+		ui_theme.set_color("font_focus_color", t, Color("#ffd98a"))
+		ui_theme.set_color("font_hover_pressed_color", t, Color("#ffd98a"))
+		ui_theme.set_color("font_disabled_color", t, Color("#7a6a58"))
+	ui_theme.set_stylebox("focus", "CheckBox", focus)
+	ui_theme.set_stylebox("focus", "HSlider", focus)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#2a1b10")
+	track.border_color = Color("#6e4c2c")
+	track.set_border_width_all(1)
+	track.set_corner_radius_all(3)
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
+	ui_theme.set_stylebox("slider", "HSlider", track)
+	var fill := track.duplicate() as StyleBoxFlat
+	fill.bg_color = Color("#8a6a45")
+	ui_theme.set_stylebox("grabber_area", "HSlider", fill)
+	ui_theme.set_stylebox("grabber_area_highlight", "HSlider", fill)
+	var le := mk.call(Color("#1a110a"), brass, 2) as StyleBoxFlat
+	ui_theme.set_stylebox("normal", "LineEdit", le)
+	ui_theme.set_stylebox("focus", "LineEdit", focus)
+	ui_theme.set_color("font_color", "LineEdit", Color("#ffd98a"))
+	ui_theme.set_color("caret_color", "LineEdit", Color("#ffd98a"))
+	ui_theme.set_font_size("font_size", "LineEdit", 26)
+
+func _load_font(path: String) -> Font:
+	if not ResourceLoader.exists(path):
+		push_warning("Everwood Defense: font missing, using the engine fallback: " + path)
+		return ThemeDB.fallback_font
+	var f := load(path) as FontFile
+	if f == null:
+		return ThemeDB.fallback_font
+	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	f.fallbacks = [ThemeDB.fallback_font]
+	return f
+
 func _build_stars() -> void:
 	var sr := RandomNumberGenerator.new()
 	sr.seed = 4242
@@ -559,6 +720,7 @@ func _build_textures() -> void:
 	else:
 		printerr("ART FALLBACK ACTIVE — code-drawn maps in use for: ", art_fallbacks)
 		push_warning("Everwood Defense art fallbacks: " + str(art_fallbacks))
+	_build_v2_art()
 	# Soft radial blob for drifting mist (code-made; no asset needed).
 	var mimg := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 	for y in 128:
@@ -573,6 +735,148 @@ func _build_textures() -> void:
 	mr.seed = 20261110
 	for i in 14:
 		motes.append({"pos": Vector2(mr.randf_range(30.0, 994.0), mr.randf_range(430.0, 690.0)), "phase": mr.randf_range(0.0, 6.28), "speed": mr.randf_range(4.0, 10.0), "warm": i % 3 == 0})
+
+## v2.0 art derivations, all made at load from the approved sprites:
+## a 1px ink outline per frame (monsters read against the painting),
+## a soft halo per kind for the row light, the opaque-content box every
+## hitbox now uses, the ground strip, and the dawn gradients.
+func _build_v2_art() -> void:
+	rock_tpl = logic.rock_template()
+	for kind in ["bat", "wolf", "wolf_dark", "rat", "armour", "armour_cracked", "archer", "dragon", "dragon_r"]:
+		if not tex.has(kind):
+			continue
+		var frames: Array = tex[kind]
+		var outs: Array = []
+		for t in frames:
+			outs.append(_outline_tex(t as Texture2D))
+		tex_outline[kind] = outs
+		var img := (frames[0] as Texture2D).get_image()
+		if img.is_compressed():
+			img.decompress()
+		var used := img.get_used_rect()
+		tex_box[kind] = Rect2(used.position, used.size) if used.size.x > 0 else Rect2(Vector2.ZERO, img.get_size())
+		if kind != "archer" and not kind.begins_with("dragon"):
+			tex_glow[kind] = _glow_tex(frames[0] as Texture2D)
+	ground_tex = _make_ground()
+	dawn_cool_tex = _make_ramp(384, false)
+	dawn_warm_tex = _make_ramp(256, true)
+
+func _rgba(t: Texture2D) -> Image:
+	var img := t.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	return img
+
+## The frame with a one-pixel ink edge, padded by a pixel all round
+## (draw it at the usual spot minus (1, 1)).
+func _outline_tex(t: Texture2D) -> Texture2D:
+	var src := _rgba(t)
+	var w := src.get_width() + 2
+	var h := src.get_height() + 2
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	out.blit_rect(src, Rect2i(Vector2i.ZERO, src.get_size()), Vector2i(1, 1))
+	var ink := Color(0.035, 0.04, 0.08, 0.92)
+	for y in h:
+		for x in w:
+			if out.get_pixel(x, y).a > 0.3:
+				continue
+			var near := false
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q: Vector2i = Vector2i(x, y) + d
+				if q.x >= 1 and q.y >= 1 and q.x < w - 1 and q.y < h - 1 and src.get_pixel(q.x - 1, q.y - 1).a > 0.5:
+					near = true
+					break
+			if near:
+				out.set_pixel(x, y, ink)
+	return ImageTexture.create_from_image(out)
+
+## A soft white halo of the sprite's silhouette, padded 8 px, tinted at
+## draw time by its row's light.
+func _glow_tex(t: Texture2D) -> Texture2D:
+	var src := _rgba(t)
+	var pad := 8
+	var w := src.get_width() + pad * 2
+	var h := src.get_height() + pad * 2
+	var a := PackedFloat32Array()
+	a.resize(w * h)
+	for y in src.get_height():
+		for x in src.get_width():
+			if src.get_pixel(x, y).a > 0.4:
+				a[(y + pad) * w + x + pad] = 1.0
+	for pass_i in 3:
+		var b := PackedFloat32Array()
+		b.resize(w * h)
+		for y in h:
+			for x in w:
+				var sum := 0.0
+				var n := 0
+				for dy in range(-2, 3):
+					for dx in range(-2, 3):
+						var xx := x + dx
+						var yy := y + dy
+						if xx >= 0 and yy >= 0 and xx < w and yy < h:
+							sum += a[yy * w + xx]
+							n += 1
+				b[y * w + x] = sum / float(n)
+		a = b
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			out.set_pixel(x, y, Color(1, 1, 1, clampf(a[y * w + x] * 1.6, 0.0, 1.0)))
+	return ImageTexture.create_from_image(out)
+
+## The valley floor (v2.0): packed earth darkening downward, speckled
+## stones, and a ragged fringe of grass along the line.
+func _make_ground() -> Texture2D:
+	var w := int(VIEW.x)
+	var h := int(VIEW.y - GROUND_Y) + 8
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var gr := RandomNumberGenerator.new()
+	gr.seed = 7712
+	for y in range(8, h):
+		var t := float(y - 8) / float(h - 8)
+		var base := Color("#2e2218").lerp(Color("#120c07"), t)
+		for x in w:
+			var c := base
+			var n := gr.randf()
+			if n < 0.06:
+				c = c.darkened(0.25)
+			elif n > 0.965:
+				c = c.lightened(0.12)
+			img.set_pixel(x, y, c)
+	# stones
+	for i in 70:
+		var sx := gr.randi_range(4, w - 8)
+		var sy := gr.randi_range(14, h - 6)
+		var sc := Color("#4a3d30").lerp(Color("#5d5143"), gr.randf())
+		for dy in 2:
+			for dx in 3:
+				img.set_pixel(sx + dx, sy + dy, sc.darkened(0.25 * dy))
+		img.set_pixel(sx, sy, sc.lightened(0.2))
+	# the lit edge and the grass fringe
+	for x in w:
+		img.set_pixel(x, 8, Color("#5b4630"))
+		img.set_pixel(x, 9, Color("#3d2e20"))
+		if gr.randf() < 0.42:
+			var ht := gr.randi_range(2, 8)
+			var gc := Color("#23382a") if gr.randf() < 0.6 else Color("#35553a")
+			for k in ht:
+				var gx := clampi(x + (1 if k > ht / 2 and gr.randf() < 0.4 else 0), 0, w - 1)
+				img.set_pixel(gx, 9 - k, gc.lightened(0.04 * k))
+	return ImageTexture.create_from_image(img)
+
+## A vertical alpha ramp: falling off downward, or peaked in the middle.
+func _make_ramp(h: int, peaked: bool) -> Texture2D:
+	var img := Image.create(4, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		var t := float(y) / float(h - 1)
+		var a := exp(-pow((t - 0.5) / 0.22, 2.0)) if peaked else pow(1.0 - t, 1.6)
+		for x in 4:
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
 
 func _texture_from_map(rows: Array, palette: Dictionary) -> Texture2D:
 	var w := 0
@@ -591,9 +895,13 @@ func _texture_from_map(rows: Array, palette: Dictionary) -> Texture2D:
 
 # ---------- UI ----------
 
-func _mk_label(text: String, size: int, color: Color, align := HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+func _mk_label(text: String, size: int, color: Color, align := HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, titled := false) -> Label:
 	var l := Label.new()
 	l.text = text
+	l.add_theme_font_override("font", title_font if titled else ui_font)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 2)
 	l.horizontal_alignment = align
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
@@ -606,6 +914,12 @@ func _wrap_labels(n: Node) -> void:
 		(n as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for ch in n.get_children():
 		_wrap_labels(ch)
+
+func _unwrap_labels(n: Node) -> void:
+	if n is Label:
+		(n as Label).autowrap_mode = TextServer.AUTOWRAP_OFF
+	for ch in n.get_children():
+		_unwrap_labels(ch)
 
 func _centre_panel(p: PanelContainer) -> void:
 	# Re-assert the built size first: a panel shown after dynamic text
@@ -639,16 +953,27 @@ func _build_ui() -> void:
 	center_label.position = Vector2(112, 320)
 	center_label.size = Vector2(800, 60)
 	layer.add_child(center_label)
-	message_label = _mk_label("", 20, Color("#bfe8df"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
-	message_label.position = Vector2(112, 726)
-	message_label.size = Vector2(800, 30)
+	message_label = _mk_label("", 18, Color("#bfe8df"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	message_label.position = Vector2(112, 724)
+	message_label.size = Vector2(800, 40)
+	message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	layer.add_child(message_label)
+	streak_label = _mk_label("", 17, Color("#ffb84a"))
+	streak_label.position = Vector2(24, 40)
+	layer.add_child(streak_label)
+	omen_label = _mk_label("", 15, Color("#ff9a7a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_RIGHT)
+	omen_label.position = Vector2(660, 64)
+	omen_label.size = Vector2(340, 24)
+	layer.add_child(omen_label)
 	_build_title(layer)
 	_build_gameover(layer)
 	_build_victory(layer)
 	_build_aidpick(layer)
 	_build_menu(layer)
 	_build_howto(layer)
+	_build_name_panel(layer)
+	_build_prologue()
 	_update_hud()
 
 func _panel(layer: CanvasLayer, w: float, h: float) -> PanelContainer:
@@ -656,11 +981,16 @@ func _panel(layer: CanvasLayer, w: float, h: float) -> PanelContainer:
 	p.size = Vector2(w, h)
 	p.set_meta("want_size", Vector2(w, h))
 	p.position = Vector2((VIEW.x - w) / 2.0, (VIEW.y - h) / 2.0)
+	p.theme = ui_theme
+	# Carved panel (v2.0): dark stained wood, a brass edge, a soft drop.
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.08, 0.13, 0.96)
-	sb.border_color = Color("#3fd8c2")
+	sb.bg_color = Color(0.075, 0.052, 0.036, 0.96)
+	sb.border_color = Color("#c9a86a")
 	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.shadow_size = 10
+	sb.shadow_offset = Vector2(0, 4)
 	sb.content_margin_left = 28
 	sb.content_margin_right = 28
 	sb.content_margin_top = 22
@@ -670,19 +1000,19 @@ func _panel(layer: CanvasLayer, w: float, h: float) -> PanelContainer:
 	return p
 
 func _build_title(layer: CanvasLayer) -> void:
-	title_panel = _panel(layer, 560, 740)
+	title_panel = _panel(layer, 580, 740)
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 9)
 	title_panel.add_child(vb)
-	var t := _mk_label("EVERWOOD DEFENSE", 40, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	var t := _mk_label("EVERWOOD DEFENSE", 44, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true)
 	vb.add_child(t)
-	vb.add_child(_mk_label(VERSION + " — Space Invaders, Everwood style", 17, Color("#9fd8cf"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("The cave has opened. They march at nightfall.\nHold the stockade until dawn.", 17, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("* BAT 30   ** WOLF 20   *** RAT 10   † DRAGON † gold", 16, Color("#bfe8df"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("From Wave 3, the front row wakes: ARMOUR 20 — two hits, the first only cracks it.", 14, Color("#ffb84a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("Every third wave, something bigger leads them out. Fell it, and its pack scatters.", 14, Color("#ffb84a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("Between waves: one ally's free aid — and the pack train sells for dragon gold. The stockade keeps its scars; Serra can mend them.", 14, Color("#9fd8cf"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_mk_label(VERSION + " — a siege at the edge of the deep", 16, Color("#9fd8cf"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_mk_label("The cave has opened. They march at nightfall.\nHold the stockade until dawn.", 18, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_mk_label("BAT 30  ·  WOLF 20  ·  RAT 10  ·  ARMOUR 20  ·  DRAGON pays gold", 15, Color("#bfe8df"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_mk_label("Chain hits for a streak multiplier. Every third wave something bigger leads them out. Between waves, an ally steps forward — and the pack train sells for dragon gold.", 14, Color("#ffb84a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	captain_label = _mk_label("", 16, Color("#f2e3c2"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(captain_label)
 	vb.add_child(_mk_label("DIFFICULTY — keys 1 · 2 · 3", 14, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
 	var drow := HBoxContainer.new()
 	drow.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -698,27 +1028,40 @@ func _build_title(layer: CanvasLayer) -> void:
 		drow.add_child(db)
 		diff_buttons[dname] = db
 	diff_note_label = _mk_label("", 14, Color("#9fd8cf"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
-	diff_note_label.custom_minimum_size = Vector2(0, 24)
+	diff_note_label.custom_minimum_size = Vector2(0, 22)
 	vb.add_child(diff_note_label)
-	title_scores_label = _mk_label("", 17, Color("#f2e3c2"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
-	title_scores_label.custom_minimum_size = Vector2(0, 176)
+	title_scores_label = _mk_label("", 16, Color("#f2e3c2"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	title_scores_label.custom_minimum_size = Vector2(0, 168)
 	vb.add_child(title_scores_label)
 	_set_difficulty(str(settings["difficulty"]), true)
 	var brow := HBoxContainer.new()
 	brow.alignment = BoxContainer.ALIGNMENT_CENTER
-	brow.add_theme_constant_override("separation", 10)
+	brow.add_theme_constant_override("separation", 8)
 	vb.add_child(brow)
 	title_start_btn = Button.new()
 	title_start_btn.text = "START THE WATCH"
-	title_start_btn.pressed.connect(start_game)
+	title_start_btn.pressed.connect(_begin_watch)
 	brow.add_child(title_start_btn)
 	title_howto_btn = Button.new()
 	title_howto_btn.text = "HOW TO PLAY"
 	title_howto_btn.pressed.connect(_open_howto)
 	brow.add_child(title_howto_btn)
-	title_keys_label = _mk_label("", 15, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	var brow2 := HBoxContainer.new()
+	brow2.alignment = BoxContainer.ALIGNMENT_CENTER
+	brow2.add_theme_constant_override("separation", 8)
+	vb.add_child(brow2)
+	var pro_btn := Button.new()
+	pro_btn.text = "PROLOGUE"
+	pro_btn.pressed.connect(func(): _start_prologue(false))
+	brow2.add_child(pro_btn)
+	var name_btn := Button.new()
+	name_btn.text = "NAME THE CAPTAIN"
+	name_btn.pressed.connect(func(): _open_name_panel(false))
+	brow2.add_child(name_btn)
+	title_keys_label = _mk_label("", 14, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(title_keys_label)
 	_refresh_bind_ui()
+	_refresh_captain()
 	_wrap_labels(title_panel)
 	# The two dynamic labels (difficulty note, ledger) take their text
 	# after build; with autowrap on, a text set before the first layout
@@ -727,43 +1070,239 @@ func _build_title(layer: CanvasLayer) -> void:
 	# they never needed wrapping. AFTER _wrap_labels, or it re-arms them.
 	diff_note_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	title_scores_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	captain_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+
+func _refresh_captain() -> void:
+	if captain_label != null:
+		var n := str(settings.get("captain", ""))
+		captain_label.text = ("Captain of the watch: %s" % n) if n != "" else "The watch has no captain yet."
+
+## START THE WATCH (v2.0): a first watch opens with the prologue and the
+## captain's name; after that it is straight to the stockade.
+func _begin_watch() -> void:
+	if state != State.TITLE or howto_open or name_open:
+		return
+	if not bool(settings.get("seen_prologue", false)):
+		_start_prologue(true)
+	elif str(settings.get("captain", "")) == "":
+		_open_name_panel(true)
+	else:
+		start_game()
+
+# ---------- The captain's name (v2.0) ----------
+
+var name_then_play := false
+var captain_label: Label = null
+
+func _build_name_panel(layer: CanvasLayer) -> void:
+	name_panel = _panel(layer, 540, 330)
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 12)
+	name_panel.add_child(vb)
+	vb.add_child(_mk_label("WHO HOLDS THE WATCH?", 30, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true))
+	vb.add_child(_mk_label("The companions will call you by it. Up to ten letters.", 15, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	name_edit = LineEdit.new()
+	name_edit.max_length = 10
+	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_edit.placeholder_text = "YOUR NAME"
+	name_edit.text_changed.connect(func(t):
+		var col := name_edit.caret_column
+		name_edit.text = _clean_name(t)
+		name_edit.caret_column = mini(col, name_edit.text.length()))
+	name_edit.text_submitted.connect(func(_t): _confirm_name())
+	vb.add_child(name_edit)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	vb.add_child(row)
+	var rnd := Button.new()
+	rnd.text = "A RANDOM NAME"
+	rnd.pressed.connect(func():
+		_play("click")
+		name_edit.text = EverwoodStory.NAMES[rng.randi_range(0, EverwoodStory.NAMES.size() - 1)])
+	row.add_child(rnd)
+	var ok := Button.new()
+	ok.text = "TAKE THE WATCH"
+	ok.pressed.connect(_confirm_name)
+	row.add_child(ok)
+	vb.add_child(_mk_label("Keyboard: type, Enter · Pad: A RANDOM NAME, then TAKE THE WATCH", 13, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	# Fixed wrap width: wrapped labels measured at zero width balloon
+	# the panel (see the aid panel), so pin them to the content width.
+	for l in vb.get_children():
+		if l is Label:
+			(l as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			(l as Label).custom_minimum_size.x = 484
+	name_panel.visible = false
+
+func _clean_name(t: String) -> String:
+	var out := ""
+	for ch in t.to_upper():
+		if (ch >= "A" and ch <= "Z") or ch == " " or ch == "-" or ch == "'":
+			out += ch
+	return out.left(10)
+
+func _open_name_panel(then_play: bool) -> void:
+	if state != State.TITLE and state != State.PROLOGUE:
+		return
+	if state == State.PROLOGUE:
+		_end_prologue_visuals()
+		state = State.TITLE
+	name_then_play = then_play
+	name_open = true
+	title_panel.visible = false
+	name_edit.text = str(settings.get("captain", ""))
+	if name_edit.text == "":
+		name_edit.text = EverwoodStory.NAMES[rng.randi_range(0, EverwoodStory.NAMES.size() - 1)]
+	_centre_panel(name_panel)
+	name_panel.visible = true
+	name_edit.grab_focus.call_deferred()
+	name_edit.select_all.call_deferred()
+
+func _confirm_name() -> void:
+	if not name_open:
+		return
+	var n := _clean_name(name_edit.text).strip_edges()
+	if n == "":
+		n = EverwoodStory.NAMES[rng.randi_range(0, EverwoodStory.NAMES.size() - 1)]
+	settings["captain"] = n
+	_save_settings()
+	_play("click")
+	name_open = false
+	name_panel.visible = false
+	_refresh_captain()
+	if name_then_play:
+		start_game()
+	else:
+		_show_title()
+
+func _close_name_panel() -> void:
+	name_open = false
+	name_panel.visible = false
+	_show_title()
+
+# ---------- The prologue (v2.0) ----------
+
+var prologue_then_play := false
+
+func _build_prologue() -> void:
+	prologue_layer = CanvasLayer.new()
+	prologue_layer.layer = 4
+	prologue_layer.visible = false
+	add_child(prologue_layer)
+	prologue_head = _mk_label("", 34, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true)
+	prologue_head.position = Vector2(72, 520)
+	prologue_head.size = Vector2(880, 50)
+	prologue_layer.add_child(prologue_head)
+	prologue_text = _mk_label("", 20, Color("#f2e3c2"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	prologue_text.position = Vector2(112, 574)
+	prologue_text.size = Vector2(800, 96)
+	prologue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prologue_layer.add_child(prologue_text)
+	prologue_hint = _mk_label("", 14, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	prologue_hint.position = Vector2(112, 726)
+	prologue_hint.size = Vector2(800, 24)
+	prologue_layer.add_child(prologue_hint)
+
+func _start_prologue(then_play: bool) -> void:
+	if state != State.TITLE or howto_open or name_open:
+		return
+	_play("click")
+	prologue_then_play = then_play
+	state = State.PROLOGUE
+	title_panel.visible = false
+	ui_layer.visible = false
+	prologue_layer.visible = true
+	get_viewport().gui_release_focus()
+	_show_prologue_panel(0)
+
+func _show_prologue_panel(i: int) -> void:
+	prologue_i = i
+	prologue_t = 0.0
+	var pd: Dictionary = EverwoodStory.PROLOGUE[i]
+	prologue_head.text = str(pd["head"])
+	prologue_text.text = str(pd["text"])
+	prologue_text.visible_ratio = 0.0
+	prologue_hint.text = "%d / %d     Space / Enter / A: continue     Esc / B: skip" % [i + 1, EverwoodStory.PROLOGUE.size()]
+
+func _update_prologue(delta: float) -> void:
+	prologue_t += delta
+	if prologue_text != null and prologue_text.visible_ratio < 1.0:
+		prologue_text.visible_ratio = minf(1.0, prologue_t * 32.0 / maxf(1.0, float(prologue_text.text.length())))
+	if prologue_t > 11.0:
+		_advance_prologue()
+
+func _advance_prologue() -> void:
+	if prologue_text.visible_ratio < 1.0:
+		prologue_text.visible_ratio = 1.0
+		prologue_t = maxf(prologue_t, float(prologue_text.text.length()) / 32.0)
+		return
+	_play("click")
+	if prologue_i + 1 < EverwoodStory.PROLOGUE.size():
+		_show_prologue_panel(prologue_i + 1)
+	else:
+		_end_prologue()
+
+func _end_prologue_visuals() -> void:
+	prologue_layer.visible = false
+	ui_layer.visible = true
+
+func _end_prologue() -> void:
+	settings["seen_prologue"] = true
+	_save_settings()
+	_end_prologue_visuals()
+	state = State.TITLE
+	if prologue_then_play:
+		if str(settings.get("captain", "")) == "":
+			_open_name_panel(true)
+		else:
+			start_game()
+	else:
+		_show_title()
 
 ## HOW TO PLAY (v1.0 store pass): the whole game on one panel, plus the
 ## rebindable controls. Opened from the title (button or H); Esc, BACK
 ## or pad B closes. While it is open, _input swallows the title's keys.
 func _build_howto(layer: CanvasLayer) -> void:
-	howto_panel = _panel(layer, 720, 724)
+	howto_panel = _panel(layer, 760, 740)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	howto_panel.add_child(vb)
-	vb.add_child(_mk_label("HOW TO PLAY", 28, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("THE WATCH — You are the watch archer on Everwood's stockade. The formation marches down the valley; if any monster reaches the ground line, the valley falls. Three archers stand the watch (four on Easy). Survive the wave, and the valley holds another night.", 14, Color("#e8ddc4")))
-	vb.add_child(_mk_label("THE MARCH — Bats 30, wolves 20, rats 10. The fewer remain, the faster they march, and only the front monster of each column fires gloom bolts. From wave 3 the front row wakes as Animated Armour (20): two hits — the first only cracks it. Beware the bat that breaks ranks: its beam can stun you where you stand.", 14, Color("#e8ddc4")))
-	vb.add_child(_mk_label("THE STOCKADE — Four stockades erode cell by cell under bolts and stray arrows alike, and they keep their scars between waves. Serra's aid mends the worst of them; the pack train's Timber rebuilds all four whole.", 14, Color("#e8ddc4")))
-	vb.add_child(_mk_label("SPELLS — Some kills drop a falling spark. Catch it to hold a spell: Ember Volley, Frost Nova, Gale Charm or Starfall. One held at a time — a new catch replaces it. Cast with your cast key.", 14, Color("#e8ddc4")))
-	vb.add_child(_mk_label("BETWEEN WAVES — Choose ONE companion's free aid for the next wave: Serra mends, Pell arms a spare archer, Thal slows the march, Bram doubles your arrows briefly, Edwin reveals the dragon's gold. The Pack Train also sells Timber, a Quiver, Starfire and a Blessing — for dragon gold.", 14, Color("#e8ddc4")))
-	vb.add_child(_mk_label("THE DRAGON — Now and then a dragon crosses the high sky carrying gold. One arrow brings it down: gold only, never score. Spend it at the pack train.", 14, Color("#e8ddc4")))
-	vb.add_child(_mk_label("BOSSES — Every third wave something bigger leads them out: Greymaw, the Matriarch, the Warden. Chip away their armour before the flesh beneath can bleed. On wave 12 comes THE CUSTODIAN, who sets the valley's glowing gems. Still it, and THE VALLEY HOLDS — stand down in glory, or hold the endless watch.", 14, Color("#e8ddc4")))
+	vb.add_child(_mk_label("HOW TO PLAY", 30, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true))
+	vb.add_child(_mk_label("THE WATCH — You captain the archers on Everwood's stockade through one long night: twelve waves until dawn. If any monster reaches the ground line, the valley falls. Three archers stand the watch (four on Easy). Chain hits without wasting an arrow to build a STREAK: x2 at 5, x3 at 10, x4 at 20 — and every 15 shakes a spark loose. Clear a wave untouched, with the stockade pristine, or swiftly, for bonuses.", 13, Color("#e8ddc4")))
+	vb.add_child(_mk_label("THE MARCH — Bats 30, wolves 20, rats 10. The fewer remain, the faster they march, and only the front monster of each column fires gloom bolts. From wave 3 the front row wakes as Animated Armour (20): two hits — the first only cracks it. Beware the bat that breaks ranks: its beam can stun you where you stand. From wave 2 a wolf may HOWL and leap onto a stockade to tear at it — shoot it on the field for double. Rats' bolts gnaw deeper into the logs.", 13, Color("#e8ddc4")))
+	vb.add_child(_mk_label("THE STOCKADE — Four stockades erode cell by cell under bolts and stray arrows alike, and they keep their scars between waves. Serra's aid mends the worst of them; the pack train's Timber rebuilds all four whole.", 13, Color("#e8ddc4")))
+	vb.add_child(_mk_label("SPELLS — Some kills drop a falling spark. Catch it to hold a spell: Ember Volley, Frost Nova, Gale Charm or Starfall. You hold two; a third catch drops the oldest. Cast with your cast key.", 13, Color("#e8ddc4")))
+	vb.add_child(_mk_label("BETWEEN WAVES — Choose ONE companion's free aid for the next wave: Serra mends, Pell arms a spare archer, Thal slows the march, Bram doubles your arrows briefly, Edwin reveals the dragon's gold. Choose the same ally again and their aid deepens (ranks I–III). The Pack Train sells Timber, a Quiver, Starfire and a Blessing for dragon gold — dearer as the night wears on.", 13, Color("#e8ddc4")))
+	vb.add_child(_mk_label("THE DRAGON — Now and then a dragon crosses the high sky carrying gold. One arrow brings it down: gold only, never score. Spend it at the pack train.", 13, Color("#e8ddc4")))
+	vb.add_child(_mk_label("BOSSES — Every third wave something bigger leads them out: Greymaw, the Matriarch, the Warden. Chip away their armour before the flesh beneath can bleed. On wave 12 comes THE CUSTODIAN, who sets the valley's glowing gems. Still it at dawn and THE VALLEY HOLDS — then stand down, or hold the endless watch, where each wave draws an omen.", 13, Color("#e8ddc4")))
 	vb.add_child(_mk_label("CONTROLS — click a binding, then press the new key (Esc cancels)", 15, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 6)
+	var gc := CenterContainer.new()
+	gc.add_child(grid)
+	vb.add_child(gc)
 	for id in ["left", "right", "fire", "cast"]:
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 10)
-		vb.add_child(row)
-		var lab := _mk_label(str(BIND_ACTIONS[id]), 15, Color("#e8ddc4"))
-		lab.custom_minimum_size = Vector2(150, 0)
-		row.add_child(lab)
+		var lab := _mk_label(str(BIND_ACTIONS[id]), 15, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_RIGHT)
+		lab.custom_minimum_size = Vector2(130, 0)
+		grid.add_child(lab)
 		var bb := Button.new()
 		bb.custom_minimum_size = Vector2(170, 0)
 		bb.pressed.connect(func(): rebinding = id; _refresh_bind_ui())
-		row.add_child(bb)
+		grid.add_child(bb)
 		bind_buttons[id] = bb
 	vb.add_child(_mk_label("A / D and E always work as alternates. Gamepad is fixed: stick or D-pad to move, A to loose, X to cast, Start for the menu.", 13, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
 	howto_back_btn = Button.new()
 	howto_back_btn.text = "BACK"
 	howto_back_btn.pressed.connect(_close_howto)
 	vb.add_child(howto_back_btn)
-	_wrap_labels(howto_panel)
+	# Pin wrap widths (zero-width measuring balloons the panel).
+	for l in vb.get_children():
+		if l is Label:
+			(l as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			(l as Label).custom_minimum_size.x = 704
 	_refresh_bind_ui()
 	howto_panel.visible = false
 
@@ -773,6 +1312,7 @@ func _open_howto() -> void:
 	_play("click")
 	howto_open = true
 	_centre_panel(howto_panel)
+	title_panel.visible = false
 	howto_panel.visible = true
 	howto_back_btn.grab_focus()
 
@@ -783,16 +1323,17 @@ func _close_howto() -> void:
 	howto_open = false
 	rebinding = ""
 	howto_panel.visible = false
+	title_panel.visible = true
 	_refresh_bind_ui()
 	title_start_btn.grab_focus()
 
 func _build_gameover(layer: CanvasLayer) -> void:
-	over_panel = _panel(layer, 520, 430)
+	over_panel = _panel(layer, 600, 450)
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_theme_constant_override("separation", 10)
 	over_panel.add_child(vb)
-	over_title = _mk_label("EVERWOOD HAS FALLEN", 30, Color("#ff9a7a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	over_title = _mk_label("EVERWOOD HAS FALLEN", 32, Color("#ff9a7a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true)
 	vb.add_child(over_title)
 	over_detail = _mk_label("", 18, Color("#f2e3c2"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(over_detail)
@@ -813,13 +1354,13 @@ func _build_gameover(layer: CanvasLayer) -> void:
 ## keeps. From here the watch either stands down (the ledger takes the
 ## score through the usual initials flow) or holds the endless watch.
 func _build_victory(layer: CanvasLayer) -> void:
-	victory_panel = _panel(layer, 640, 470)
+	victory_panel = _panel(layer, 660, 500)
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_theme_constant_override("separation", 12)
 	victory_panel.add_child(vb)
-	vb.add_child(_mk_label("THE VALLEY HOLDS", 36, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("The Custodian stills. Its great gem dims to an ember — but the small ones it set in the valley walls burn on, quiet as ever. What they are for, it never said.\n\nThe pass stays shut. The valley stays yours.", 17, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_mk_label("THE VALLEY HOLDS", 40, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true))
+	vb.add_child(_mk_label("The sun clears the ridge. The Custodian lies in pieces on the valley floor, and its last words hang in the cold air: the setting is not finished.\n\nThe small gems it set in the cliff burn on, quiet as ever. The pass stays shut. The valley stays yours — for now.", 17, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
 	victory_detail = _mk_label("", 18, Color("#f2e3c2"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
 	victory_detail.custom_minimum_size = Vector2(0, 52)
 	vb.add_child(victory_detail)
@@ -842,7 +1383,7 @@ func _victory() -> void:
 	bolts.clear()
 	lances.clear()
 	_play("waveclear")
-	victory_detail.text = "Score %d   ·   Wave 12   ·   %s\nThe valley is held. The ledger takes your name when the watch ends." % [logic.score, logic.difficulty.to_upper()]
+	victory_detail.text = "Captain %s held the night.   Score %d   ·   %s\nThe ledger takes your name when the watch ends." % [_captain(), logic.score, logic.difficulty.to_upper()]
 	_centre_panel(victory_panel)
 	victory_panel.visible = true
 	var fb := _first_button(victory_panel)
@@ -866,12 +1407,12 @@ func _victory_stand_down() -> void:
 
 const AID_ORDER := ["serra", "pell", "thal", "bram", "edwin", "none"]
 const AID_INFO := {
-	"serra": ["1 · SERRA — haul logs", "re-raises the most-damaged stockade."],
-	"pell": ["2 · PELL — a blessed spare", "the first fall this wave costs nothing."],
-	"thal": ["3 · THAL — slow the march", "the formation marches slower all wave."],
-	"bram": ["4 · BRAM — the second bow", "two arrows at once, first 10 seconds."],
-	"edwin": ["5 · EDWIN — read the dragon", "names the dragon's gold as it crosses."],
-	"none": ["6 · NO AID", "the watch holds as it is."],
+	"serra": ["1 · SERRA — haul logs", "Re-raises the most-damaged stockade. Choose her again to send more logs: 36, then 60, then 100 cells."],
+	"pell": ["2 · PELL — a blessed spare", "The first fall this wave costs nothing. Rank II adds a longer ward after; rank III lights a Starfall too."],
+	"thal": ["3 · THAL — slow the march", "The formation marches slower all wave — slower still at rank II and III."],
+	"bram": ["4 · BRAM — the second bow", "Two arrows at once for 10 seconds — 18 at rank II, 30 at rank III."],
+	"edwin": ["5 · EDWIN — read the dragon", "Names the dragon's gold as it crosses. Rank II: +25% gold. Rank III: +50%, and it flies more often."],
+	"none": ["6 · NO AID", "The watch holds as it is."],
 }
 
 ## The pack train (v0.16): the dragon's gold, spent at the intermission.
@@ -884,14 +1425,34 @@ const SHOP_INFO := {
 }
 
 func _build_aidpick(layer: CanvasLayer) -> void:
-	aid_panel = _panel(layer, 930, 470)
+	aid_panel = _panel(layer, 940, 640)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 7)
 	aid_panel.add_child(vb)
-	vb.add_child(_mk_label("THE VALLEY HOLDS", 30, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_mk_label("Left: an ally's aid, free as ever. Right: the pack train — the dragon's gold, spent.", 15, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	# v2.0: the intermission names the watch that was held, reads out the
+	# wave's bonuses, and lets one companion speak to how it went.
+	aid_head_label = _mk_label("THE FIRST WATCH IS HELD", 30, Color("#ffd98a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER, true)
+	vb.add_child(aid_head_label)
+	aid_sub_label = _mk_label("", 15, Color("#9fd8cf"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(aid_sub_label)
+	aid_tally_label = _mk_label("", 15, Color("#ffb84a"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(aid_tally_label)
+	var talk := HBoxContainer.new()
+	talk.add_theme_constant_override("separation", 14)
+	vb.add_child(talk)
+	aid_portrait = Control.new()
+	aid_portrait.custom_minimum_size = Vector2(92, 92)
+	aid_portrait.draw.connect(func():
+		EverwoodPortraits.draw_medallion(aid_portrait, aid_speaker, aid_portrait.size * 0.5, 42.0, 0.6 + 0.4 * sin(time_s * 2.0)))
+	talk.add_child(aid_portrait)
+	aid_line_label = _mk_label("", 17, Color("#f2e3c2"))
+	aid_line_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	aid_line_label.custom_minimum_size = Vector2(0, 92)
+	aid_line_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	talk.add_child(aid_line_label)
+	vb.add_child(_mk_label("Left: an ally's aid, free as ever. Right: the pack train — the dragon's gold, spent.", 14, Color("#e8ddc4"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
 	aid_note_label = _mk_label("", 15, Color("#9fd8cf"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER)
-	aid_note_label.custom_minimum_size = Vector2(0, 24)
+	aid_note_label.custom_minimum_size = Vector2(0, 44)
 	vb.add_child(aid_note_label)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 18)
@@ -925,7 +1486,16 @@ func _build_aidpick(layer: CanvasLayer) -> void:
 		right.add_child(b)
 		shop_buttons.append(b)
 	vb.add_child(_mk_label("Keys 1–6 choose the aid · 7–0 buy · Pad: D-pad moves, A confirms", 13, Color("#a8b8c8"), HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER))
+	# Only the two long, changing lines wrap, and they wrap at a fixed
+	# width: a wrapped label first measured at zero width inflates the
+	# panel's height and a Container never shrinks back (the v0.17
+	# balloon, met again in v2.0 at 2,767 px tall).
 	_wrap_labels(aid_panel)
+	_unwrap_labels(aid_panel)
+	for l in [aid_line_label, aid_note_label]:
+		(l as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	aid_line_label.custom_minimum_size = Vector2(770, 92)
+	aid_note_label.custom_minimum_size = Vector2(880, 44)
 	aid_panel.visible = false
 
 ## A purchase at the pack train: gold down, goods applied at once,
@@ -933,7 +1503,7 @@ func _build_aidpick(layer: CanvasLayer) -> void:
 func _buy_shop(id: String) -> void:
 	if state != State.AID_PICK or shop_bought.has(id):
 		return
-	var price := int(SHOP_INFO[id][2])
+	var price := logic.shop_price(int(SHOP_INFO[id][2]))
 	if logic.gold < price:
 		aid_note_label.text = "The pack master shakes his head — that's %d gold, and you haven't got it. The dragon pays better." % price
 		return
@@ -964,8 +1534,9 @@ func _refresh_shop() -> void:
 			b.text = "%s — YOURS" % str(SHOP_INFO[id][0])
 			b.disabled = true
 		else:
-			b.text = "%s — %dg" % [str(SHOP_INFO[id][0]), int(SHOP_INFO[id][2])]
-			b.disabled = logic.gold < int(SHOP_INFO[id][2])
+			var price := logic.shop_price(int(SHOP_INFO[id][2]))
+			b.text = "%s — %dg" % [str(SHOP_INFO[id][0]), price]
+			b.disabled = logic.gold < price
 
 ## The pick is made: advance the wave, apply the aid, resume play.
 func _pick_aid(id: String) -> void:
@@ -976,44 +1547,139 @@ func _pick_aid(id: String) -> void:
 	center_label.text = ""
 	logic.next_wave()
 	prev_origin = logic.origin
+	logic.roll_omen(rng)
+	wind = 0.0
+	if logic.omen == "gale":
+		wind = 55.0 if rng.randf() < 0.5 else -55.0
 	_maybe_spawn_boss()
 	bram_t = 0.0
 	var note := ""
 	if id != "none":
 		var restored := logic.set_aid(id)
+		var rank := logic.rank_of(id)
+		var rk := "" if rank <= 1 else " (rank %s)" % ["", "I", "II", "III"][rank]
 		match id:
 			"serra":
-				note = "Serra's crew re-raises the logs — %d cells back." % restored if restored > 0 else "Serra looks over the stockade: 'Whole, all of it. We rest.'"
+				note = ("Serra's crew re-raises the logs — %d cells back%s." % [restored, rk]) if restored > 0 else "Serra looks over the stockade: 'Whole, all of it. We rest.'"
 			"pell":
-				note = "Pell blesses the watch — a spare archer stands ready."
+				note = "Pell blesses the watch — a spare archer stands ready%s." % rk
+				if rank >= 3:
+					stored_spell = "starfall"
+					note += " And a Starfall, lit from his lamp."
 			"thal":
-				note = "Thal speaks to the roots — their march slows."
+				note = "Thal speaks to the roots — their march slows%s." % rk
 			"bram":
-				bram_t = 10.0
-				note = "Bram lends his trick: two arrows in flight, while it lasts."
+				bram_t = DefenseLogic.BRAM_BY_RANK[maxi(rank, 1)]
+				note = "Bram lends his trick: two arrows in flight for %ds%s." % [int(bram_t), rk]
 			"edwin":
-				note = "Edwin watches the sky — he'll call the dragon's gold."
+				note = "Edwin watches the sky — he'll call the dragon's gold%s." % rk
+	var omen_note := ""
+	if logic.omen != "":
+		omen_note = " OMEN — %s: %s" % [str(EverwoodStory.OMENS[logic.omen]["name"]), str(EverwoodStory.OMENS[logic.omen]["text"])]
 	if not boss.is_empty():
-		var bmsgs := {
-			"greymaw": "GREYMAW COMES, and his pack with him.",
-			"matriarch": "THE MATRIARCH DESCENDS, and her brood with her.",
-			"warden": "THE WARDEN HAS WOKEN, and his guard with him.",
-			"custodian": "THE CUSTODIAN STIRS — the one who sets the gems.",
-		}
-		var bmsg: String = str(bmsgs[str(boss["kind"])])
-		_set_message("Wave %d — %s%s" % [logic.wave, bmsg, (" " + note) if note != "" else ""])
+		_set_message(str(EverwoodStory.BOSSES[str(boss["kind"])]["arrive"]) + ((" " + note) if note != "" else ""))
+	elif logic.wave == 13:
+		_set_message("The gems wake. The deep sends more — the endless watch begins." + omen_note)
 	elif logic.wave == DefenseLogic.ARMOUR_FROM_WAVE:
 		_set_message("Wave 3 — the Armours have woken. Two hits each; the first only cracks them." + (" " + note if note != "" else ""))
+	elif omen_note != "":
+		_set_message("Wave %d.%s" % [logic.wave, omen_note])
 	elif note != "":
 		_set_message("Wave %d. %s" % [logic.wave, note])
 	else:
-		_set_message("Wave %d — they come lower, and faster." % logic.wave)
+		_set_message("Wave %d — the %s watch. They come lower, and faster." % [logic.wave, EverwoodStory.watch_name(logic.wave).to_lower()])
+	_begin_wave_stats()
 	march_t = 0.0
 	march_i = 0
 	bolt_t = 0.8
+	raid_t = _raid_delay()
 	state = State.PLAYING
 	_update_hud()
 	queue_redraw()
+
+## Per-wave bookkeeping for the intermission's tally (v2.0).
+func _begin_wave_stats() -> void:
+	wave_lost = 0
+	wave_t = 0.0
+	wave_best = 0
+	wave_cells = _stockade_cells()
+
+func _stockade_cells() -> int:
+	var n := 0
+	for r in DefenseLogic.ROCK_COUNT:
+		n += logic.rock_solid_count(r)
+	return n
+
+## Wave bonuses (v2.0), banked as the wave clears: UNTOUCHED for losing
+## no archer, PRISTINE for a stockade that lost nothing, SWIFT for a
+## quick ordinary wave. The intermission reads them out.
+func _tally_wave() -> void:
+	wave_bonus_lines.clear()
+	var w := logic.wave
+	var total := 0
+	if wave_lost == 0:
+		total += 50 * w
+		wave_bonus_lines.append("UNTOUCHED  +%d" % (50 * w))
+	if _stockade_cells() >= wave_cells:
+		total += 30 * w
+		wave_bonus_lines.append("PRISTINE STOCKADE  +%d" % (30 * w))
+	if not logic.boss_wave and wave_t > 0.0 and wave_t < 40.0 + 2.0 * float(w):
+		total += 25 * w
+		wave_bonus_lines.append("SWIFT  +%d" % (25 * w))
+	if wave_best >= 10:
+		wave_bonus_lines.append("BEST STREAK %d" % wave_best)
+	if total > 0 and logic.add_score(total):
+		_set_message("Extra archer joins the watch! (1,500)")
+
+## Fill the intermission (v2.0): the watch's name, the bonus tally, and
+## the companion with the most to say about how the wave went.
+func _refresh_intermission() -> void:
+	if aid_head_label == null:
+		return
+	var w := logic.wave
+	if w > 12:
+		aid_head_label.text = "THE ENDLESS WATCH — WAVE %d HELD" % w
+		aid_sub_label.text = "Night %d · %d waves until another dawn" % [(w - 1) / 12 + 1, 12 - ((w - 1) % 12) - 1] if (w % 12) != 0 else "Night %d · dawn breaks" % ((w - 1) / 12 + 1)
+	else:
+		aid_head_label.text = "THE %s WATCH IS HELD" % EverwoodStory.watch_name(w)
+		aid_sub_label.text = "%d more until dawn" % (12 - w) if w < 12 else "Dawn is breaking"
+	aid_tally_label.text = "   ·   ".join(wave_bonus_lines) if not wave_bonus_lines.is_empty() else "No bonus this wave — the watch held, and that's enough."
+	if lore_pending != "":
+		aid_speaker = "edwin"
+		aid_line_label.text = "EDWIN, reading the fallen Custodian:\n\"%s\"" % lore_pending
+		lore_pending = ""
+	else:
+		var sits: Array = []
+		if wave_lost > 0:
+			sits.append("fallen")
+		if _stockade_cells() < int(0.6 * float(DefenseLogic.ROCK_COUNT * _tpl_cells())):
+			sits.append("stockade")
+		if DefenseLogic.is_boss_wave(w + 1):
+			sits.append("boss")
+		if wave_best >= 15:
+			sits.append("streak")
+		if w >= 4 and rng.randf() < 0.5:
+			sits.append("fast")
+		if logic.gold < 45 and rng.randf() < 0.5:
+			sits.append("dragon")
+		sits.append("quiet")
+		var pick := EverwoodStory.pick_line(sits, rng, str(settings.get("captain", "")))
+		aid_speaker = str(pick["id"])
+		var info: Dictionary = EverwoodStory.COMPANIONS[aid_speaker]
+		aid_line_label.text = "%s, %s:\n\"%s\"" % [str(info["name"]), str(info["role"]), str(pick["text"])]
+	for i in AID_ORDER.size():
+		var id: String = AID_ORDER[i]
+		var b := aid_buttons[i] as Button
+		var rank := logic.rank_of(id)
+		b.text = str(AID_INFO[id][0]) + (("   " + ["", "I", "II", "III"][rank]) if rank > 0 else "")
+	if aid_portrait != null:
+		aid_portrait.queue_redraw()
+
+func _tpl_cells() -> int:
+	var n := 0
+	for v in rock_tpl:
+		n += int(v)
+	return n
 
 func _build_menu(layer: CanvasLayer) -> void:
 	menu_panel = _panel(layer, 460, 620)
@@ -1148,7 +1814,7 @@ func _refresh_bind_ui() -> void:
 		var b := bind_buttons[id] as Button
 		b.text = "PRESS A KEY…" if rebinding == id else OS.get_keycode_string(_bind_of(id))
 	if title_keys_label != null:
-		title_keys_label.text = "Move: %s / %s (or A / D)      Loose: %s      Cast: %s (or E)\nEsc: menu      One arrow in flight — Bram bends that rule, briefly.\nGamepad: stick or D-pad · A loose · X spell · Start menu" % [OS.get_keycode_string(bind_left), OS.get_keycode_string(bind_right), OS.get_keycode_string(bind_fire), OS.get_keycode_string(bind_cast)]
+		title_keys_label.text = "Move: %s / %s (or A / D)   Loose: %s   Cast: %s (or E)   Esc: menu\nH: how to play · P: prologue · N: name the captain\nGamepad: stick or D-pad · A loose · X spell · Start menu" % [OS.get_keycode_string(bind_left), OS.get_keycode_string(bind_right), OS.get_keycode_string(bind_fire), OS.get_keycode_string(bind_cast)]
 
 ## The title-screen difficulty pick (v0.17): persists like every other
 ## setting, and logic hears about it at once.
@@ -1236,12 +1902,16 @@ func _apply_audio_settings() -> void:
 		elif not bool(settings["sound"]) and music_player.playing:
 			music_player.stop()
 
-func _play(key: String) -> void:
+## v2.0: every play rides a pitch — the event's own (so the shared
+## shimmer reads differently as a dragon, a catch, a screech or a phase
+## turn) times a little natural wobble so repeats never sound stamped.
+func _play(key: String, pitch := 1.0) -> void:
 	if not bool(settings["sound"]) or not sfx.has(key) or fx_players.is_empty():
 		return
 	var p := fx_players[fx_i]
 	fx_i = (fx_i + 1) % fx_players.size()
 	p.stream = sfx[key]
+	p.pitch_scale = clampf(pitch * rng.randf_range(0.95, 1.05), 0.3, 3.0)
 	p.play()
 
 ## One heartbeat note per formation step, cycling down the four. At the
@@ -1312,6 +1982,12 @@ func _show_title() -> void:
 	state = State.TITLE
 	boss.clear()
 	brood.clear()
+	boss_dying = {}
+	boss_intro_t = 0.0
+	raider.clear()
+	shards.clear()
+	corpses.clear()
+	fallen = {}
 	lances.clear()
 	lance_flashes.clear()
 	if victory_panel != null:
@@ -1377,6 +2053,21 @@ func start_game() -> void:
 	boss.clear()
 	brood.clear()
 	boss_flash_t = 0.0
+	boss_intro_t = 0.0
+	boss_dying = {}
+	raider.clear()
+	raid_t = 12.0
+	corpses.clear()
+	shards.clear()
+	flinch.clear()
+	fallen = {}
+	relief_t = 0.0
+	hitstop_t = 0.0
+	wind = 0.0
+	lore_pending = ""
+	lore_i = 0
+	_begin_wave_stats()
+	dawn_shown = logic.dawn()
 	dragon_t = rng.randf_range(14.0, 24.0)
 	swoop_t = _swoop_delay()
 	march_t = 0.0
@@ -1384,7 +2075,7 @@ func start_game() -> void:
 	bolt_t = 0.8
 	invuln_t = 0.0
 	state = State.PLAYING
-	_set_message("Wave 1 — hold the line.")
+	_set_message("Wave 1 — the first watch. Hold the line, %s." % _captain())
 	_update_hud()
 	queue_redraw()
 
@@ -1395,7 +2086,8 @@ func _game_over(reason: String) -> void:
 	bolts.clear()
 	over_title.text = reason
 	var made := qualifies(logic.score)
-	over_detail.text = "Score %d   ·   Wave %d   ·   %s\n%s" % [logic.score, logic.wave, logic.difficulty.to_upper(), "A place in the ledger is yours. Carve your initials:" if made else "The ledger keeps the names of higher scores."]
+	var watch_end := "Captain %s's watch ends in the %s watch." % [_captain(), EverwoodStory.watch_name(logic.wave).to_lower()] if reason != "THE VALLEY HOLDS" else "Captain %s stands the watch down at dawn." % _captain()
+	over_detail.text = "%s\nScore %d   ·   Wave %d   ·   %s   ·   Best streak %d\n%s" % [watch_end, logic.score, logic.wave, logic.difficulty.to_upper(), logic.best_streak, "A place in the ledger is yours. Carve your initials:" if made else "The ledger keeps the names of higher scores."]
 	entering_initials = made
 	initials = ""
 	initials_label.text = "_ _ _" if made else ""
@@ -1420,12 +2112,36 @@ func _update_hud() -> void:
 		spell_label = Label.new()
 		spell_label.position = Vector2(16, 714)
 		spell_label.add_theme_font_size_override("font_size", 16)
+		spell_label.add_theme_font_override("font", ui_font)
+		spell_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+		spell_label.add_theme_constant_override("shadow_offset_y", 2)
 		add_child(spell_label)
-	if stored_spell != "":
-		spell_label.text = "* SPELL READY: %s — press X" % SPELLS[stored_spell]["name"]
-		spell_label.add_theme_color_override("font_color", Color(SPELLS[stored_spell]["color"]))
+	if not spell_slots.is_empty():
+		var names: Array[String] = []
+		for sp in spell_slots:
+			names.append(str(SPELLS[sp]["name"]))
+		spell_label.text = "* SPELL READY: %s%s — %s" % [names[0], ("   then " + names[1]) if names.size() > 1 else "", _cast_hint()]
+		spell_label.add_theme_color_override("font_color", Color(SPELLS[spell_slots[0]]["color"]))
 	else:
 		spell_label.text = ""
+	if streak_label != null:
+		if logic.streak >= 2 and state == State.PLAYING:
+			streak_label.text = "STREAK %d%s" % [logic.streak, ("  ·  x%d" % logic.mult()) if logic.mult() > 1 else ""]
+			streak_label.add_theme_color_override("font_color", Color("#ffb84a") if logic.mult() > 1 else Color("#c8b89a"))
+		else:
+			streak_label.text = ""
+	if omen_label != null:
+		omen_label.text = str(EverwoodStory.OMENS[logic.omen]["name"]) if logic.omen != "" and state == State.PLAYING else ""
+
+## The cast prompt names the live binding (v2.0: it used to say X even
+## after a rebind, and never mentioned the pad).
+func _cast_hint() -> String:
+	return "%s (pad X)" % OS.get_keycode_string(bind_cast)
+
+## The captain's name, as the watch says it.
+func _captain() -> String:
+	var n := str(settings.get("captain", "")).strip_edges()
+	return n.capitalize() if n != "" else "the Captain"
 
 # ---------- Input ----------
 
@@ -1445,6 +2161,36 @@ func _input(event: InputEvent) -> void:
 			_leave_splash()
 			get_viewport().set_input_as_handled()
 		return
+	# The prologue (v2.0): confirm advances (or finishes the line being
+	# written), Esc or B skips the rest.
+	if state == State.PROLOGUE:
+		var skip := false
+		var go := false
+		if event is InputEventKey and event.pressed and not (event as InputEventKey).echo:
+			var kk := (event as InputEventKey).keycode
+			skip = kk == KEY_ESCAPE
+			go = not skip
+		elif event is InputEventJoypadButton and event.pressed:
+			var jj := (event as InputEventJoypadButton).button_index
+			skip = jj == JOY_BUTTON_B
+			go = jj == JOY_BUTTON_A or jj == JOY_BUTTON_START
+		elif event is InputEventMouseButton and event.pressed:
+			go = true
+		if skip:
+			_end_prologue()
+		elif go:
+			_advance_prologue()
+		if skip or go:
+			get_viewport().set_input_as_handled()
+		return
+	# The name panel owns the keyboard while it is open: typing goes to
+	# the field, Esc or pad B backs out.
+	if name_open:
+		if (event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE) \
+				or (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B):
+			_close_name_panel()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventJoypadButton and event.pressed:
 		var jb := (event as InputEventJoypadButton).button_index
 		if howto_open:
@@ -1458,13 +2204,13 @@ func _input(event: InputEvent) -> void:
 		if entering_initials:
 			return
 		if state == State.TITLE and jb == JOY_BUTTON_START:
-			start_game()
+			_begin_watch()
 			return
 		if state == State.TITLE and jb == JOY_BUTTON_A:
 			# A focused title button takes the press itself (ui_accept);
 			# with nothing focused, A starts as it always has.
 			if _focus_owner() == null:
-				start_game()
+				_begin_watch()
 			return
 		if state == State.GAME_OVER and jb == JOY_BUTTON_A and not entering_initials:
 			if _focus_owner() != over_again_btn and _focus_owner() != over_title_btn:
@@ -1534,12 +2280,19 @@ func _input(event: InputEvent) -> void:
 		if state == State.TITLE and k == KEY_H:
 			_open_howto()
 			return
+		if state == State.TITLE and k == KEY_N:
+			_open_name_panel(false)
+			get_viewport().set_input_as_handled()
+			return
+		if state == State.TITLE and k == KEY_P:
+			_start_prologue(false)
+			return
 		if state == State.TITLE and (k == KEY_1 or k == KEY_2 or k == KEY_3):
 			_set_difficulty(["easy", "normal", "arcade"][k - KEY_1])
 			return
 		if state == State.TITLE and (k == KEY_ENTER or k == KEY_KP_ENTER or k == KEY_SPACE):
 			if _focus_owner() == null:
-				start_game()
+				_begin_watch()
 			return
 		if state == State.GAME_OVER and (k == KEY_ENTER or k == KEY_KP_ENTER) and not entering_initials:
 			if _focus_owner() != over_again_btn and _focus_owner() != over_title_btn:
@@ -1586,7 +2339,7 @@ func _try_fire() -> void:
 		return # screech-stunned: the bow arm won't answer
 	if not DefenseLogic.can_fire(arrows.size(), _arrow_limit()):
 		return
-	arrows.append({"pos": Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y - 6.0), "vx": 0.0})
+	arrows.append({"pos": Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y - 6.0), "vx": wind})
 	_burst(Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y - 4.0), ["#ffd98a", "#e8ddc4"], 3, 60.0, 1.8, 60.0, 0.3)
 	kick_t = 0.16
 	_play("arrow")
@@ -1612,9 +2365,19 @@ func _process(delta: float) -> void:
 	if state != State.PLAYING:
 		if state == State.SPLASH and splash_hint != null:
 			splash_hint.modulate.a = 0.55 + 0.45 * sin(time_s * 2.4)
+		if state == State.PROLOGUE:
+			_update_prologue(delta)
 		_update_fx(delta)
 		queue_redraw()
 		return
+	# Hit-stop (v2.0): a heavy hit freezes the world for a heartbeat.
+	if hitstop_t > 0.0:
+		hitstop_t -= delta
+		queue_redraw()
+		return
+	wave_t += delta
+	if relief_t > 0.0:
+		relief_t -= delta
 	# Archer movement
 	if stun_t > 0.0:
 		stun_t -= delta
@@ -1656,12 +2419,14 @@ func _process(delta: float) -> void:
 		invuln_t -= delta
 	if bram_t > 0.0:
 		bram_t -= delta
-	# Formation march (Frost Nova holds it entirely while frozen)
+	# Formation march (Frost Nova holds it entirely while frozen; a boss
+	# name card and a boss death ceremony hold it too, v2.0)
+	var held := boss_intro_t > 0.0 or not boss_dying.is_empty()
 	if frozen_t > 0.0:
 		frozen_t -= delta
-	else:
+	elif not held:
 		march_t += delta
-	if frozen_t <= 0.0 and march_t >= logic.march_interval():
+	if frozen_t <= 0.0 and not held and march_t >= logic.march_interval():
 		march_t = 0.0
 		prev_origin = logic.origin
 		logic.march_step()
@@ -1672,7 +2437,8 @@ func _process(delta: float) -> void:
 			queue_redraw()
 			return
 	# Monster fire
-	bolt_t -= delta
+	if not held:
+		bolt_t -= delta
 	if bolt_t <= 0.0:
 		bolt_t = rng.randf_range(0.35, 0.95) * pow(0.9, float(logic.wave - 1)) * float(logic.diff()["bolt"])
 		if bolts.size() < mini(2 + logic.wave, int(logic.diff()["bolt_cap"])):
@@ -1681,7 +2447,9 @@ func _process(delta: float) -> void:
 	_update_bolts(delta)
 	_update_dragon(delta)
 	_update_swooper(delta)
+	_update_raider(delta)
 	_update_boss(delta)
+	_update_boss_dying(delta)
 	_update_lances(delta)
 	_update_drops(delta)
 	if starfall_left > 0:
@@ -1723,17 +2491,114 @@ func _spawn_bolt() -> void:
 		return
 	var col: int = live_cols[rng.randi_range(0, live_cols.size() - 1)]
 	var row := logic.front_row(col)
-	if not swooper.is_empty() and row == int(swooper["row"]) and col == int(swooper["col"]):
-		return # that bat is away swooping; its column holds its fire
+	if _cell_away(row, col):
+		return # that monster is away from its slot; its column holds fire
 	var p := logic.monster_pos(row, col)
-	bolts.append({"pos": Vector2(p.x + DefenseLogic.MON_W / 2.0, p.y + DefenseLogic.MON_H), "row": row, "t": 0.0, "phase": rng.randf_range(0.0, 6.28)})
-	_play("bolt")
+	# Rats gnaw (v2.0): their bolts bite deeper into the stockade.
+	var gnaw := logic.kind_for(row) == "rat"
+	bolts.append({"pos": Vector2(p.x + DefenseLogic.MON_W / 2.0, p.y + DefenseLogic.MON_H), "row": row, "t": 0.0, "phase": rng.randf_range(0.0, 6.28), "gnaw": gnaw})
+	_play("bolt", 1.0 if not gnaw else 0.8)
+
+# ---------- v2.0 helpers: cells, hitboxes, scoring, feel ----------
+
+## Is this formation cell's monster away from its slot (swooping bat,
+## raiding wolf)? Its slot is empty sky while it is.
+func _cell_away(row: int, col: int) -> bool:
+	if not swooper.is_empty() and row == int(swooper["row"]) and col == int(swooper["col"]):
+		return true
+	if not raider.is_empty() and row == int(raider["row"]) and col == int(raider["col"]):
+		return true
+	return false
+
+## Which texture a living cell wears right now.
+func _mon_kind(row: int, col: int) -> String:
+	var kind := logic.kind_for(row)
+	if logic.is_cracked(row, col):
+		kind = "armour_cracked"
+	if kind == "wolf" and row == 2 and tex.has("wolf_dark"):
+		kind = "wolf_dark"
+	return kind
+
+## Where a cell's sprite is drawn relative to its logic slot: centred on
+## the 48x32 cell, so the art and the hitbox finally agree (v2.0).
+func _mon_offset(kind: String) -> Vector2:
+	var t := (tex[kind] as Array)[0] as Texture2D
+	var sz := t.get_size()
+	return Vector2(roundf((DefenseLogic.MON_W - sz.x) * 0.5), roundf((DefenseLogic.MON_H - sz.y) * 0.5))
+
+## The arrow-facing hitbox (v2.0): the sprite's opaque content where it
+## is actually drawn, with 3 px of grace. (Landing still uses the cell.)
+func _mon_hit_rect(row: int, col: int) -> Rect2:
+	var kind := _mon_kind(row, col)
+	var box: Rect2 = tex_box.get(kind, Rect2(Vector2.ZERO, Vector2(DefenseLogic.MON_W, DefenseLogic.MON_H)))
+	return Rect2(logic.monster_pos(row, col) + _mon_offset(kind) + box.position, box.size).grow(3.0)
+
+## Score for a kill (v2.0): the streak multiplier and the night's omen
+## apply; the float says what it was worth and why.
+func _award(base: int, at: Vector2) -> int:
+	var m := logic.mult()
+	var f := 1.0
+	if logic.omen == "bloodmoon":
+		f = 1.5
+	elif logic.omen == "swarm":
+		f = 1.25
+	var pts := int(round(float(base * m) * f))
+	if logic.add_score(pts):
+		_set_message("Extra archer joins the watch! (1,500)")
+	var txt := "+%d" % pts
+	if m > 1:
+		txt += "  x%d" % m
+	floats.append({"pos": at + Vector2(-8, -14), "text": txt, "color": Color("#ffd98a") if m == 1 else Color("#ffb84a"), "ttl": 0.9})
+	return pts
+
+## An arrow struck home: the streak grows, and every fifteenth in a row
+## shakes a spark loose where it struck.
+func _streak_hit(at: Vector2) -> void:
+	if logic.register_hit():
+		floats.append({"pos": at + Vector2(-20, -34), "text": "STREAK x%d" % logic.mult(), "color": Color("#ff9a4a"), "ttl": 1.0})
+		_play("waveclear", 1.6)
+	if logic.streak > 0 and logic.streak % streak_spark_at == 0 and logic.omen != "starless" and drops.size() < 3:
+		_spawn_drop(at)
+		floats.append({"pos": at + Vector2(-30, -52), "text": "A SPARK FOR THE STREAK", "color": Color("#ffd98a"), "ttl": 1.2})
+	wave_best = maxi(wave_best, logic.streak)
+
+## A wasted arrow breaks the streak.
+func _streak_miss() -> void:
+	var lost := logic.register_miss()
+	if lost >= 5:
+		floats.append({"pos": Vector2(archer_x - 10.0, ARCHER_Y - 40.0), "text": "STREAK LOST", "color": Color("#a8b8c8"), "ttl": 0.8})
+
+## Hit-stop (v2.0): the world holds still for a heartbeat on a heavy hit.
+func _hitstop(t: float) -> void:
+	hitstop_t = maxf(hitstop_t, t)
+
+## A formation monster dies (v2.0): a white flash, a squash, and its
+## neighbours flinch away from the gap.
+func _mon_death_fx(row: int, col: int, kind: String) -> void:
+	var dp := logic.monster_pos(row, col) + (_draw_origin() - logic.origin) + _mon_offset(kind)
+	corpses.append({"tex": (tex[kind] as Array)[0], "pos": dp, "t": 0.0})
+	for dr in [-1, 0, 1]:
+		for dc in [-1, 0, 1]:
+			if dr == 0 and dc == 0:
+				continue
+			var r2: int = row + dr
+			var c2: int = col + dc
+			if r2 >= 0 and r2 < DefenseLogic.ROWS and c2 >= 0 and c2 < DefenseLogic.COLS and logic.is_alive(r2, c2):
+				flinch["%d,%d" % [r2, c2]] = {"t": 0.28, "dir": Vector2(dc, dr).normalized()}
+
+## Wave clear, but only when nothing is left: no formation, no boss and
+## no boss still dying.
+func _check_clear() -> void:
+	if state == State.PLAYING and logic.wave_cleared() and boss.is_empty() and boss_dying.is_empty():
+		_wave_clear()
 
 func _update_arrows(delta: float) -> void:
 	var keep: Array = []
 	for a in arrows:
 		if _advance_arrow(a, delta):
 			keep.append(a)
+		elif bool(a.get("missed", false)):
+			_streak_miss()
 	arrows = keep
 
 ## Advance one arrow; returns true while it is still flying.
@@ -1743,18 +2608,21 @@ func _advance_arrow(arrow: Dictionary, delta: float) -> bool:
 	p.x += float(arrow.get("vx", 0.0)) * delta
 	arrow["pos"] = p
 	if p.x < 6.0 or p.x > VIEW.x - 6.0:
+		arrow["missed"] = true
 		return false
 	# Dragon first (it flies above everything, coin-heavy and quick)
 	if not dragon.is_empty():
 		var dr := Rect2(float(dragon["x"]), 40.0, 118.0, 64.0)
 		if dr.has_point(p):
+			_streak_hit(p)
 			_dragon_down()
 			return false
 	# Boss (flies below the dragon, above its escort)
-	if not boss.is_empty():
+	if not boss.is_empty() and boss_intro_t <= 0.0:
 		var bsz: Vector2 = boss["size"]
 		var br := Rect2(float(boss["x"]), float(boss["y"]), bsz.x, bsz.y)
 		if br.has_point(p):
+			_streak_hit(p)
 			_hit_boss(p)
 			return false
 	# Brood (the Matriarch's young, 30 each; the Custodian's motes, 50)
@@ -1764,11 +2632,9 @@ func _advance_arrow(arrow: Dictionary, delta: float) -> bool:
 		var br2 := Rect2(float(bb["x"]) - 13.0, float(bb["y"]) - 13.0, 26.0, 26.0) if is_mote else Rect2(float(bb["x"]), float(bb["y"]), 48.0, 32.0)
 		if br2.has_point(p):
 			brood.remove_at(bi)
-			_play("hit")
-			var pts := 50 if is_mote else 30
-			if logic.add_score(pts):
-				_set_message("Extra archer joins the watch! (1,500)")
-			floats.append({"pos": p + Vector2(-8, -14), "text": "+%d" % pts, "color": Color("#ffd98a"), "ttl": 0.9})
+			_play("hit", 1.2)
+			_streak_hit(p)
+			_award(50 if is_mote else 30, p)
 			_burst(p, KIND_PARTS["custodian"] if is_mote else KIND_PARTS["bat"], 12, 170.0, 2.4, 330.0, 0.7)
 			return false
 	# The swooping bat (v0.16): out of its cell, in the open sky
@@ -1776,27 +2642,45 @@ func _advance_arrow(arrow: Dictionary, delta: float) -> bool:
 		if Rect2(float(swooper["x"]), float(swooper["y"]), 48.0, 32.0).has_point(p):
 			var srow := int(swooper["row"])
 			var scol := int(swooper["col"])
+			var spos := Vector2(float(swooper["x"]), float(swooper["y"]))
 			swooper.clear()
 			swoop_t = _swoop_delay()
 			var sres: Dictionary = logic.damage(srow, scol)
 			_play("hit")
-			var sgained := int(sres["points"])
-			if logic.add_score(sgained):
-				_set_message("Extra archer joins the watch! (1,500)")
-			floats.append({"pos": p + Vector2(-8, -14), "text": "+%d" % sgained, "color": Color("#ffd98a"), "ttl": 0.9})
+			_streak_hit(p)
+			_award(int(sres["points"]), p)
+			corpses.append({"tex": (tex["bat"] as Array)[0], "pos": spos, "t": 0.0})
 			_burst(p, KIND_PARTS["bat"], 16, 175.0, 2.6, 330.0, 0.75)
-			if drops.size() < 2 and rng.randf() < DROP_CHANCE:
-				_spawn_drop(p)
-			if logic.wave_cleared() and boss.is_empty():
-				_wave_clear()
+			_maybe_drop(p)
+			_check_clear()
+			return false
+	# The raiding wolf (v2.0): out on the field, worth double
+	if not raider.is_empty() and int(raider["phase"]) >= 1:
+		if Rect2(float(raider["x"]) + 4.0, float(raider["y"]) + 2.0, 50.0, 30.0).has_point(p):
+			var rrow := int(raider["row"])
+			var rcol := int(raider["col"])
+			var rkind := _mon_kind(rrow, rcol)
+			corpses.append({"tex": (tex[rkind] as Array)[0], "pos": Vector2(float(raider["x"]), float(raider["y"])), "t": 0.0})
+			raider.clear()
+			raid_t = _raid_delay()
+			var rres: Dictionary = logic.damage(rrow, rcol)
+			_play("hit", 0.85)
+			_streak_hit(p)
+			_award(int(rres["points"]) * 2, p)
+			_burst(p, KIND_PARTS["wolf"], 18, 180.0, 2.6, 330.0, 0.75)
+			_hitstop(0.04)
+			_maybe_drop(p)
+			_check_clear()
 			return false
 	# Monsters
 	for row in DefenseLogic.ROWS:
 		for col in DefenseLogic.COLS:
-			if not swooper.is_empty() and row == int(swooper["row"]) and col == int(swooper["col"]):
-				continue # its bat is away swooping; the cell is empty sky
-			if logic.is_alive(row, col) and logic.monster_rect(row, col).has_point(p):
+			if _cell_away(row, col):
+				continue # its monster is away from the slot; empty sky
+			if logic.is_alive(row, col) and _mon_hit_rect(row, col).has_point(p):
+				var kind_before := _mon_kind(row, col)
 				var res: Dictionary = logic.damage(row, col)
+				_streak_hit(p)
 				if bool(res["cracked"]):
 					_play("crack")
 					floats.append({"pos": p + Vector2(-14, -14), "text": "CRACKED", "color": Color("#ffb84a"), "ttl": 0.8})
@@ -1804,21 +2688,18 @@ func _advance_arrow(arrow: Dictionary, delta: float) -> bool:
 					_burst(p, KIND_PARTS["armour"], 7, 150.0, 2.2, 320.0, 0.55)
 					flash["%d,%d" % [row, col]] = 0.12
 					return false
-				_play("fall" if logic.kind_for(row) == "armour" else "hit")
-				var gained := int(res["points"])
-				if logic.add_score(gained):
-					_set_message("Extra archer joins the watch! (1,500)")
-				floats.append({"pos": p + Vector2(-8, -14), "text": "+%d" % gained, "color": Color("#ffd98a"), "ttl": 0.9})
-				bursts.append({"pos": p, "color": Color("#e8ddc4"), "ttl": 0.3})
 				var kind2 := logic.kind_for(row)
+				_play("fall" if kind2 == "armour" else "hit", [1.25, 1.0, 0.95, 1.1, 1.0][row])
+				_award(int(res["points"]), p)
+				bursts.append({"pos": p, "color": Color("#e8ddc4"), "ttl": 0.3})
+				_mon_death_fx(row, col, kind_before)
 				_burst(p, KIND_PARTS[kind2], 26 if kind2 == "armour" else 16, 200.0 if kind2 == "armour" else 175.0, 2.6, 330.0, 0.75)
 				if kind2 == "armour":
 					_shake_it(2.5)
 					_ring(p, 32.0, Color("#9fb4c8"))
-				if drops.size() < 2 and rng.randf() < DROP_CHANCE:
-					_spawn_drop(p)
-				if logic.wave_cleared() and boss.is_empty():
-					_wave_clear()
+					_hitstop(0.05)
+				_maybe_drop(p)
+				_check_clear()
 				return false
 	# Rocks eat arrows too — the original's rule
 	var hit := _rock_hit(p, 1.1)
@@ -1826,15 +2707,26 @@ func _advance_arrow(arrow: Dictionary, delta: float) -> bool:
 		if logic.erode(hit.x, Vector2i(hit.y, hit.z), 1.1) > 0:
 			_play_rock()
 			_burst(p, KIND_PARTS["wood"], 6, 120.0, 2.2, 380.0, 0.55)
+		arrow["missed"] = true
 		return false
 	if p.y < 54.0:
+		arrow["missed"] = true
 		return false
 	return true
+
+## A kill's chance to shake a spark loose (none under a starless omen).
+func _maybe_drop(p: Vector2) -> void:
+	if logic.omen == "starless":
+		return
+	if drops.size() < 2 and rng.randf() < DROP_CHANCE:
+		_spawn_drop(p)
 
 func _wave_clear() -> void:
 	_play("waveclear")
 	sweep_t = 0.7
 	state = State.AID_PICK
+	_tally_wave()
+	raider.clear()
 	bolts.clear()
 	drops.clear()
 	arrows.clear()
@@ -1843,8 +2735,12 @@ func _wave_clear() -> void:
 	quiver_wave = false # the bought wave has been fought; the quiver goes back
 	shop_bought.clear()
 	_refresh_shop()
+	_refresh_intermission()
 	_centre_panel(aid_panel)
+	_centre_panel.call_deferred(aid_panel)
 	aid_panel.visible = true
+	aid_panel.modulate.a = 0.0
+	create_tween().tween_property(aid_panel, "modulate:a", 1.0, 0.25)
 	aid_index = 0
 	var fb := _first_button(aid_panel)
 	if fb != null:
@@ -1856,7 +2752,7 @@ func _update_bolts(delta: float) -> void:
 	for b in bolts:
 		var p: Vector2 = b["pos"]
 		b["t"] = float(b["t"]) + delta
-		var speed: float = BOLT_SPEEDS[int(b["row"])] * (0.35 if frozen_t > 0.0 else 1.0)
+		var speed: float = BOLT_SPEEDS[int(b["row"])] * (0.35 if frozen_t > 0.0 else 1.0) * (1.25 if logic.omen == "bloodmoon" else 1.0)
 		p.y += speed * delta
 		if int(b["row"]) == 1 or int(b["row"]) == 2:
 			p.x += sin(float(b["t"]) * 9.0 + float(b["phase"])) * 46.0 * delta
@@ -1865,7 +2761,8 @@ func _update_bolts(delta: float) -> void:
 		# Rock cover
 		var hit := _rock_hit(p, 1.5)
 		if hit.x >= 0:
-			if logic.erode(hit.x, Vector2i(hit.y, hit.z), 1.5) > 0:
+			var bite := 2.1 if bool(b.get("gnaw", false)) else 1.5
+			if logic.erode(hit.x, Vector2i(hit.y, hit.z), bite) > 0:
 				_play_rock()
 				_burst(p, KIND_PARTS["wood"], 6, 120.0, 2.2, 380.0, 0.55)
 			bursts.append({"pos": p, "color": Color("#8a7f72"), "ttl": 0.25})
@@ -1877,7 +2774,7 @@ func _update_bolts(delta: float) -> void:
 			if state != State.PLAYING:
 				return
 		if p.y > GROUND_Y:
-			_burst(p, ["#3fd8c2", "#a8fff2"], 4, 90.0, 2.0, 200.0, 0.4)
+			_burst(p, ["#b45cff", "#f3d6ff"], 4, 90.0, 2.0, 200.0, 0.4)
 			dead = true
 		if not dead:
 			keep.append(b)
@@ -1885,6 +2782,11 @@ func _update_bolts(delta: float) -> void:
 
 func _archer_hit() -> void:
 	_play("down")
+	_hitstop(0.11)
+	logic.register_miss()
+	wave_lost += 1
+	fallen = {"x": archer_x, "t": 1.2, "face": archer_face}
+	relief_t = 0.55
 	var outcome := logic.lose_archer()
 	bursts.append({"pos": Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y + 20.0), "color": Color("#ff9a7a"), "ttl": 0.5})
 	_burst(Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y + 20.0), ["#ff9a7a", "#ffd98a", "#e8ddc4"], 24, 210.0, 2.6, 330.0, 0.8)
@@ -1894,11 +2796,11 @@ func _archer_hit() -> void:
 	if outcome == "dead":
 		_game_over("THE WATCH HAS FALLEN")
 	else:
-		invuln_t = 2.5
+		invuln_t = 4.0 if (outcome == "temp" and logic.rank_of("pell") >= 2) else 2.5
 		if outcome == "temp":
 			_set_message("Pell's blessing takes the fall — the spare archer fades. %d remain." % logic.lives)
 		else:
-			_set_message("Archer down — the next watch member steps up. %d left." % logic.lives)
+			_set_message("An archer falls. Another of %s's watch takes the bow — %d left." % [_captain(), logic.lives])
 	_update_hud()
 
 ## A monster's death sometimes shakes a spark of Vaelith magic loose
@@ -1921,10 +2823,12 @@ func _update_drops(delta: float) -> void:
 		dp.x = float(d["base_x"]) + sin(float(d["t"]) * 3.0) * 6.0
 		d["pos"] = dp
 		if Rect2(archer_x - 8.0, ARCHER_Y - 4.0, ARCHER_W + 16.0, 62.0).has_point(dp):
-			stored_spell = String(d["spell"])
-			_play("watcher")
-			_burst(dp, [SPELLS[stored_spell]["color"], "#ffffff"], 12, 130.0, 2.2, 200.0, 0.5)
-			_set_message("Caught a falling spark — %s! Press X to cast." % SPELLS[stored_spell]["name"])
+			var caught := String(d["spell"])
+			stored_spell = caught
+			_play("watcher", 1.3)
+			_burst(dp, [SPELLS[caught]["color"], "#ffffff"], 12, 130.0, 2.2, 200.0, 0.5)
+			_ring(dp, 30.0, Color(SPELLS[caught]["color"]))
+			_set_message("Caught a falling spark — %s! %s to cast." % [SPELLS[caught]["name"], _cast_hint()])
 			_update_hud()
 		elif dp.y >= GROUND_Y - 4.0:
 			_burst(dp, ["#5d7186", "#3fd8c2"], 5, 70.0, 2.0, 160.0, 0.4)
@@ -1935,8 +2839,7 @@ func _update_drops(delta: float) -> void:
 func _cast_spell() -> void:
 	if stored_spell == "":
 		return
-	var sp := stored_spell
-	stored_spell = ""
+	var sp: String = spell_slots.pop_front()
 	match sp:
 		"volley":
 			for vx in [-85.0, 0.0, 85.0]:
@@ -1944,19 +2847,19 @@ func _cast_spell() -> void:
 			_burst(Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y - 4.0), ["#ff9a4a", "#ffd98a", "#ffffff"], 16, 170.0, 2.4, 60.0, 0.55)
 			_ring(Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y), 34.0, Color("#ff9a4a"))
 			kick_t = 0.16
-			_play("arrow")
+			_play("arrow", 0.8)
 			_set_message("Ember Volley — three arrows loosed as one!")
 		"frost":
 			frozen_t = 4.0
 			_flash(Color(0.55, 0.80, 1.0), 0.35)
 			_ring(logic.origin + Vector2(352, 110), 380.0, Color("#7fd4ff"))
-			_play("watcher")
+			_play("watcher", 1.15)
 			_burst(Vector2(512, 260), ["#7fd4ff", "#ffffff", "#3f8fd8"], 30, 240.0, 2.4, 60.0, 0.9)
 			_set_message("Frost Nova — the march is frozen where it stands!")
 		"gale":
 			_ring(logic.origin + Vector2(352, 110), 300.0, Color("#9fe8a8"))
 			_burst(logic.origin + Vector2(352, 110), ["#9fe8a8", "#ffffff", "#d8ffe0"], 22, 300.0, 2.2, 0.0, 0.6)
-			_play("watcher")
+			_play("watcher", 0.9)
 			if logic.push_back():
 				prev_origin = logic.origin
 				_set_message("Gale Charm — the horde is hurled back!")
@@ -1966,7 +2869,7 @@ func _cast_spell() -> void:
 			starfall_left = 5
 			starfall_t = 0.0
 			_flash(Color(1.0, 0.85, 0.45), 0.25)
-			_play("watcher")
+			_play("watcher", 1.45)
 			_set_message("Starfall — the sky answers!")
 	_update_hud()
 
@@ -1983,8 +2886,8 @@ func _starfall_hit() -> void:
 	var alive_cells: Array = []
 	for row in DefenseLogic.ROWS:
 		for col in DefenseLogic.COLS:
-			if not swooper.is_empty() and row == int(swooper["row"]) and col == int(swooper["col"]):
-				continue # the swooper is not in its cell for Starfall to find
+			if _cell_away(row, col):
+				continue # an away monster is not in its cell for Starfall to find
 			if logic.is_alive(row, col):
 				alive_cells.append(Vector2i(row, col))
 	if alive_cells.is_empty():
@@ -2031,9 +2934,14 @@ func _update_dragon(delta: float) -> void:
 		dragon_t -= delta
 		if dragon_t <= 0.0:
 			var d := 1.0 if rng.randf() < 0.5 else -1.0
-			dragon = {"x": -130.0 if d > 0 else VIEW.x + 12.0, "dir": d, "gold": logic.dragon_gold(rng), "revealed": logic.edwin_eye}
+			var g := float(logic.dragon_gold(rng))
+			if logic.edwin_eye:
+				g *= [1.0, 1.0, 1.25, 1.5][logic.rank_of("edwin")]
+			if logic.omen == "starless":
+				g *= 2.0
+			dragon = {"x": -130.0 if d > 0 else VIEW.x + 12.0, "dir": d, "gold": int(round(g)), "revealed": logic.edwin_eye}
 			_burst(Vector2(clampf(float(dragon["x"]) + 59.0, 10.0, 1014.0), 72.0), KIND_PARTS["dragon"], 10, 90.0, 2.2, 40.0, 0.6)
-			_play("watcher")
+			_play("watcher", 0.75)
 			if logic.edwin_eye:
 				_set_message("Edwin reads it: 'A dragon — that one carries %d gold.'" % int(dragon["gold"]))
 		return
@@ -2043,7 +2951,8 @@ func _update_dragon(delta: float) -> void:
 		dragon_t = rng.randf_range(22.0, 38.0)
 
 func _dragon_down() -> void:
-	_play("watcher")
+	_play("watcher", 0.85)
+	_hitstop(0.05)
 	var gained: int = dragon["gold"]
 	logic.add_gold(gained)
 	_update_hud()
@@ -2055,7 +2964,7 @@ func _dragon_down() -> void:
 	_set_message(dragon_lines[dragon_line_i % dragon_lines.size()])
 	dragon_line_i += 1
 	dragon.clear()
-	dragon_t = rng.randf_range(22.0, 38.0)
+	dragon_t = rng.randf_range(22.0, 38.0) * (0.7 if logic.edwin_eye and logic.rank_of("edwin") >= 3 else 1.0)
 
 ## The screech (v0.16, the designer's call; beam descent v0.16.1, his Galaga
 ## note): now and then a formation bat breaks ranks, swoops to
@@ -2073,6 +2982,9 @@ func _start_swoop() -> void:
 		swoop_t = 3.0
 		return
 	var col: int = cells[rng.randi_range(0, cells.size() - 1)]
+	if _cell_away(0, col):
+		swoop_t = 2.0
+		return
 	var p := logic.monster_pos(0, col)
 	swooper = {"row": 0, "col": col, "x": p.x, "y": p.y, "phase": 0, "t": 0.0,
 		"mark_x": archer_x + ARCHER_W * 0.5}
@@ -2080,7 +2992,7 @@ func _start_swoop() -> void:
 func _update_swooper(delta: float) -> void:
 	if swooper.is_empty():
 		swoop_t -= delta
-		if swoop_t <= 0.0:
+		if swoop_t <= 0.0 and boss_intro_t <= 0.0 and boss_dying.is_empty():
 			_start_swoop()
 		return
 	swooper["t"] = float(swooper["t"]) + delta
@@ -2135,8 +3047,193 @@ func _beam_len() -> float:
 func _screech() -> void:
 	# Sound and shake only; the beam does its catching as it descends,
 	# in _update_swooper — step out from under it while it comes down.
-	_play("watcher")
+	_play("watcher", 0.6)
 	_shake_it(1.5)
+
+## Wolf raids (v2.0): from wave 2 a wolf sometimes howls, breaks ranks
+## and leaps onto a stockade to tear at it, then bounds home. Shoot it
+## on the field for double score; ignore it and your cover pays.
+func _raid_delay() -> float:
+	var d := logic.diff()
+	return rng.randf_range(float(d["swoop_lo"]) * 1.4, float(d["swoop_hi"]) * 1.4)
+
+func _start_raid() -> void:
+	var wolves: Array = []
+	for col in DefenseLogic.COLS:
+		for row in [2, 1]:
+			if logic.is_alive(row, col) and logic.kind_for(row) == "wolf" and not _cell_away(row, col):
+				wolves.append(Vector2i(row, col))
+				break
+	if wolves.is_empty():
+		raid_t = 4.0
+		return
+	var pick: Vector2i = wolves[rng.randi_range(0, wolves.size() - 1)]
+	var home := logic.monster_pos(pick.x, pick.y)
+	# the stockade nearest the wolf with something left to tear
+	var best := -1
+	var best_d := INF
+	for r in DefenseLogic.ROCK_COUNT:
+		if logic.rock_solid_count(r) < 12:
+			continue
+		var cx := ROCK_XS[r] + DefenseLogic.ROCK_W * ROCK_CELL * 0.5
+		var d := absf(cx - home.x)
+		if d < best_d:
+			best_d = d
+			best = r
+	if best < 0:
+		raid_t = 6.0
+		return
+	raider = {"row": pick.x, "col": pick.y, "x": home.x, "y": home.y, "phase": 0, "t": 0.0, "rock": best, "from": home}
+	floats.append({"pos": home + Vector2(-6, -12), "text": "HOWL!", "color": Color("#ffb070"), "ttl": 0.9})
+	_play("crack", 0.55)
+
+func _update_raider(delta: float) -> void:
+	if raider.is_empty():
+		if logic.wave >= 2 and boss_intro_t <= 0.0 and boss_dying.is_empty():
+			raid_t -= delta * (0.35 if frozen_t > 0.0 else 1.0)
+			if raid_t <= 0.0:
+				_start_raid()
+		return
+	raider["t"] = float(raider["t"]) + delta * (0.35 if frozen_t > 0.0 else 1.0)
+	var ph := int(raider["phase"])
+	var r := int(raider["rock"])
+	var tgt := Vector2(ROCK_XS[r] + DefenseLogic.ROCK_W * ROCK_CELL * 0.5 - 28.0, ROCK_TOP - 30.0)
+	match ph:
+		0: # the howl: it shivers in its slot
+			var home := logic.monster_pos(int(raider["row"]), int(raider["col"]))
+			raider["x"] = home.x + sin(float(raider["t"]) * 60.0) * 1.5
+			raider["y"] = home.y
+			raider["from"] = home
+			if float(raider["t"]) >= 0.6:
+				raider["phase"] = 1
+				raider["t"] = 0.0
+		1: # the leap: an arc onto the stockade
+			var k := clampf(float(raider["t"]) / 0.95, 0.0, 1.0)
+			var from: Vector2 = raider["from"]
+			var pnt := from.lerp(tgt, k)
+			pnt.y -= sin(k * PI) * 70.0
+			raider["x"] = pnt.x
+			raider["y"] = pnt.y
+			if k >= 1.0:
+				raider["phase"] = 2
+				raider["t"] = 0.0
+				raider["bites"] = 0
+		2: # the bite: it tears at the logs
+			raider["x"] = tgt.x + sin(float(raider["t"]) * 30.0) * 2.0
+			raider["y"] = tgt.y
+			var bites := int(raider.get("bites", 0))
+			if float(raider["t"]) >= 0.25 * float(bites + 1) and bites < 3:
+				raider["bites"] = bites + 1
+				var top := 0
+				while top < DefenseLogic.ROCK_H - 1:
+					var any := false
+					for cx in range(5, 9):
+						if logic.rock_solid(r, cx, top):
+							any = true
+					if any:
+						break
+					top += 1
+				if logic.erode(r, Vector2i(5 + bites, top), 1.9) > 0:
+					_play_rock()
+					_burst(Vector2(ROCK_XS[r] + (5 + bites) * ROCK_CELL, ROCK_TOP + top * ROCK_CELL), KIND_PARTS["wood"], 9, 150.0, 2.4, 380.0, 0.6)
+					_shake_it(1.2)
+			if float(raider["t"]) >= 0.95:
+				raider["phase"] = 3
+				raider["t"] = 0.0
+				raider["from"] = Vector2(float(raider["x"]), float(raider["y"]))
+		3: # bound home
+			var home2 := logic.monster_pos(int(raider["row"]), int(raider["col"]))
+			var k2 := clampf(float(raider["t"]) / 0.9, 0.0, 1.0)
+			var from2: Vector2 = raider["from"]
+			var p2 := from2.lerp(home2, k2)
+			p2.y -= sin(k2 * PI) * 60.0
+			raider["x"] = p2.x
+			raider["y"] = p2.y
+			if k2 >= 1.0:
+				raider.clear()
+				raid_t = _raid_delay()
+
+## The boss death ceremony (v2.0). The boss stops being a target at
+## once, but its body stays: it staggers through a chain of blasts, then
+## shatters, and only then does the escort break and the wave end.
+const CEREMONY := 1.5
+
+func _update_boss_dying(delta: float) -> void:
+	if boss_dying.is_empty():
+		return
+	boss_dying["t"] = float(boss_dying["t"]) + delta
+	boss_dying["pop_t"] = float(boss_dying.get("pop_t", 0.0)) - delta
+	if float(boss_dying["pop_t"]) <= 0.0:
+		boss_dying["pop_t"] = 0.12
+		var bp: Vector2 = boss_dying["pos"]
+		var bs: Vector2 = boss_dying["size"]
+		var at := bp + Vector2(rng.randf_range(0.15, 0.85) * bs.x, rng.randf_range(0.15, 0.85) * bs.y)
+		_burst(at, KIND_PARTS[str(BOSS_PARTS[str(boss_dying["kind"])])], 10, 190.0, 2.6, 260.0, 0.6)
+		_burst(at, ["#ffd98a", "#ffffff"], 5, 140.0, 2.0, 120.0, 0.4)
+		bursts.append({"pos": at, "color": Color("#ffb84a"), "ttl": 0.3})
+		_shake_it(1.6)
+		_play("crack", rng.randf_range(0.7, 1.2))
+	if float(boss_dying["t"]) >= CEREMONY:
+		_finish_boss_death()
+
+func _finish_boss_death() -> void:
+	if boss_dying.is_empty():
+		return
+	var d := boss_dying
+	boss_dying = {}
+	var kind := str(d["kind"])
+	var size: Vector2 = d["size"]
+	var pos: Vector2 = d["pos"]
+	var c := pos + size * 0.5
+	_play("fall", 0.8)
+	_hitstop(0.14)
+	_shake_it(7.0)
+	_flash(Color(1.0, 0.92, 0.75), 0.3)
+	_ring(c, 120.0, Color("#ffb84a"))
+	_ring(c, 70.0, Color("#ffffff"))
+	_burst(c, KIND_PARTS[str(BOSS_PARTS[kind])], 46, 260.0, 3.0, 330.0, 1.0)
+	_burst(c, ["#ffd98a", "#ffffff"], 18, 200.0, 2.4, 200.0, 0.8)
+	# The body shatters: the sprite breaks into a 5x5 of tumbling shards
+	var t: Texture2D = d["tex"]
+	if t != null:
+		var ts := t.get_size()
+		var n := 5
+		for gy in n:
+			for gx in n:
+				var src := Rect2(ts.x * gx / n, ts.y * gy / n, ts.x / n, ts.y / n)
+				var dst := pos + Vector2(size.x * gx / n, size.y * gy / n)
+				var away := (dst + src.size * 0.5 - c).normalized()
+				shards.append({"tex": t, "src": src, "pos": dst, "size": Vector2(size.x / n, size.y / n),
+					"vel": away * rng.randf_range(90.0, 260.0) + Vector2(0, -120.0),
+					"rot": 0.0, "vrot": rng.randf_range(-6.0, 6.0), "ttl": 1.3, "max": 1.3})
+	var gained := int(d["score"])
+	if logic.add_score(gained):
+		_set_message("Extra archer joins the watch! (1,500)")
+	floats.append({"pos": c + Vector2(-16, -20), "text": "+%d" % gained, "color": Color("#ffd98a"), "ttl": 1.4})
+	_set_message(("\"%s\"" if kind == "custodian" else "%s") % str(EverwoodStory.BOSSES[kind]["fall"]))
+	# The pack breaks: surviving escorts scatter into the dark...
+	for row in DefenseLogic.ROWS:
+		for col in DefenseLogic.COLS:
+			if logic.is_alive(row, col):
+				_burst(logic.monster_pos(row, col) + Vector2(24, 14), KIND_PARTS[logic.kind_for(row)], 5, 130.0, 2.2, 200.0, 0.6)
+	logic.clear_formation()
+	swooper.clear()
+	raider.clear()
+	# Felling the Custodian at wave 12 wins the campaign (v0.18) — the
+	# victory panel, not the aid stall. In the endless watch his later
+	# returns give up a Vaelith secret (v2.0).
+	if kind == "custodian" and int(d["wave"]) == 12 and not victory_done:
+		victory_done = true
+		_victory()
+	else:
+		if kind == "custodian" and int(d["wave"]) > 12:
+			lore_pending = str(EverwoodStory.LORE[lore_i % EverwoodStory.LORE.size()])
+			lore_i += 1
+		_wave_clear()
+
+## Tests and the trailer can fast-forward the ceremony.
+func debug_skip_ceremony() -> void:
+	_finish_boss_death()
 
 ## Bosses (the designer's design call): every third wave a boss leads a reduced
 ## escort. Roster by cycle position: Greymaw (wave 3), the Matriarch (6),
@@ -2200,9 +3297,25 @@ func _maybe_spawn_boss() -> void:
 		"shield": false, "shield_t": 5.0, "crack_stage": 0,
 		"phase": 1, "phase_invuln": 0.0, "lance_t": 3.2, "mote_t": 5.0,
 	}
+	# The entrance (v2.0): a name card, and the boss descends into its
+	# band from above the sky before it fights.
+	boss["y"] = -size.y - 10.0
+	boss_intro_t = BOSS_INTRO
+	_play("watcher", 0.5)
 
 func _update_boss(delta: float) -> void:
 	if boss.is_empty():
+		boss_intro_t = 0.0
+		return
+	if boss_intro_t > 0.0:
+		boss_intro_t = maxf(0.0, boss_intro_t - delta)
+		var k := clampf(1.0 - boss_intro_t / BOSS_INTRO, 0.0, 1.0)
+		var sz: Vector2 = boss["size"]
+		boss["y"] = lerpf(-sz.y - 10.0, float(boss["band_y"]), 1.0 - pow(1.0 - k, 3.0))
+		boss["anim_t"] = float(boss["anim_t"]) + delta
+		if boss_intro_t <= 0.0:
+			_shake_it(3.0)
+			_burst(Vector2(float(boss["x"]) + sz.x * 0.5, float(boss["y"]) + sz.y), KIND_PARTS[str(BOSS_PARTS[str(boss["kind"])])], 20, 200.0, 2.4, 300.0, 0.7)
 		return
 	if boss_flash_t > 0.0:
 		boss_flash_t -= delta
@@ -2331,7 +3444,7 @@ func _release_brood() -> void:
 			"dir": 1.0 if i == 0 else -1.0,
 			"t": rng.randf_range(0.0, 6.28),
 		})
-	_play("watcher")
+	_play("watcher", 1.1)
 	floats.append({"pos": Vector2(float(boss["x"]) + size.x * 0.5 - 30.0, float(boss["y"]) + size.y + 8.0), "text": "HER BROOD!", "color": Color("#ffb84a"), "ttl": 1.1})
 
 func _update_brood(delta: float) -> void:
@@ -2423,12 +3536,12 @@ func _release_motes() -> void:
 			"dir": 1.0 if i == 0 else -1.0,
 			"t": rng.randf_range(0.0, 6.28),
 		})
-	_play("watcher")
+	_play("watcher", 1.6)
 	floats.append({"pos": Vector2(float(boss["x"]) + size.x * 0.5 - 32.0, float(boss["y"]) + size.y + 6.0), "text": "GEM MOTES", "color": Color("#8ff5e4"), "ttl": 1.0})
 
 func _spawn_lance(x: float) -> void:
 	lances.append({"x": clampf(x, 30.0, VIEW.x - 30.0), "t": 0.75})
-	_play("watcher")
+	_play("watcher", 1.2)
 
 func _update_lances(delta: float) -> void:
 	var keep: Array = []
@@ -2482,7 +3595,7 @@ func _update_warden(delta: float, slow: float, enraged: bool) -> void:
 			_play("bolt")
 
 func _hit_boss(p: Vector2) -> void:
-	if boss.is_empty():
+	if boss.is_empty() or boss_intro_t > 0.0:
 		return
 	var kind := str(boss["kind"])
 	# The Custodian flares gem-lit for a breath at each phase turn —
@@ -2507,6 +3620,8 @@ func _hit_boss(p: Vector2) -> void:
 		_burst(p, ["#9fb4c8", "#e8ecf2", "#b08a4a"], 9, 160.0, 2.2, 320.0, 0.5)
 		if int(boss["armor"]) == 0:
 			_ring(p, 60.0, Color("#9fb4c8"))
+			_hitstop(0.07)
+			_shake_it(3.0)
 			floats.append({"pos": p + Vector2(-34, -20), "text": "ARMOR BROKEN", "color": Color("#ffb84a"), "ttl": 1.1})
 		return
 	boss["hp"] = int(boss["hp"]) - 1
@@ -2539,7 +3654,8 @@ func _hit_boss(p: Vector2) -> void:
 			boss["phase_invuln"] = 1.0
 			if ph == 3:
 				boss["crack_stage"] = 1
-			_play("watcher")
+			_play("watcher", 0.55)
+			_hitstop(0.1)
 			var bc := Vector2(float(boss["x"]) + float(boss["size"].x) * 0.5, float(boss["y"]) + float(boss["size"].y) * 0.5)
 			_ring(bc, 120.0, Color("#3fd8c2"))
 			floats.append({"pos": bc + Vector2(-52, -14), "text": str(CUSTODIAN_PHASES[ph]), "color": Color("#8ff5e4"), "ttl": 1.5})
@@ -2561,38 +3677,24 @@ func _hit_boss(p: Vector2) -> void:
 
 func _boss_die() -> void:
 	var kind := str(boss["kind"])
-	var gained := int(boss["score"])
-	var size: Vector2 = boss["size"]
-	var c := Vector2(float(boss["x"]) + size.x * 0.5, float(boss["y"]) + size.y * 0.5)
+	var texkey := kind
+	if (kind == "warden" or kind == "custodian") and int(boss["crack_stage"]) > 0:
+		texkey = kind + "_cracked"
+	var t: Texture2D = (tex[texkey] as Array)[0] if tex.has(texkey) else null
+	boss_dying = {"kind": kind, "tex": t, "pos": Vector2(float(boss["x"]), float(boss["y"])),
+		"size": boss["size"], "t": 0.0, "score": int(boss["score"]), "wave": logic.wave, "pop_t": 0.0}
 	boss.clear()
-	_play("fall")
-	_shake_it(6.0)
-	_ring(c, 95.0, Color("#ffb84a"))
-	_burst(c, KIND_PARTS[str(BOSS_PARTS[kind])], 46, 260.0, 3.0, 330.0, 1.0)
-	_burst(c, ["#ffd98a", "#ffffff"], 18, 200.0, 2.4, 200.0, 0.8)
-	if logic.add_score(gained):
-		_set_message("Extra archer joins the watch! (1,500)")
-	floats.append({"pos": c + Vector2(-16, -20), "text": "+%d" % gained, "color": Color("#ffd98a"), "ttl": 1.4})
-	# The brood scatters with her
+	_hitstop(0.16)
+	_shake_it(4.0)
+	_play("fall", 0.7)
+	bolts.clear()
+	lances.clear()
+	lance_flashes.clear()
+	# The brood scatters with her at once
 	for b in brood:
 		_burst(Vector2(float(b["x"]) + 24.0, float(b["y"]) + 14.0), KIND_PARTS["bat"], 6, 140.0, 2.2, 220.0, 0.6)
 	brood.clear()
-	# The pack breaks: surviving escorts scatter into the dark...
-	for row in DefenseLogic.ROWS:
-		for col in DefenseLogic.COLS:
-			if logic.is_alive(row, col):
-				_burst(logic.monster_pos(row, col) + Vector2(24, 14), KIND_PARTS[logic.kind_for(row)], 5, 130.0, 2.2, 200.0, 0.6)
-	logic.clear_formation()
-	lances.clear()
-	lance_flashes.clear()
-	# Felling the Custodian at wave 12 wins the campaign (v0.18) —
-	# the victory panel, not the aid stall. In the endless watch his
-	# later returns just die like any boss.
-	if kind == "custodian" and logic.wave == 12 and not victory_done:
-		victory_done = true
-		_victory()
-	else:
-		_wave_clear()
+	floats.append({"pos": Vector2(float(boss_dying["pos"].x) + 10.0, float(boss_dying["pos"].y) - 10.0), "text": "IT FALTERS", "color": Color("#ffb84a"), "ttl": 1.2})
 
 func _ring(at: Vector2, max_r: float, col: Color) -> void:
 	rings.append({"pos": at, "r": 4.0, "max_r": max_r, "color": col, "ttl": 0.38, "max_ttl": 0.38})
@@ -2611,6 +3713,35 @@ func _flash(col: Color, dur: float) -> void:
 	flash_t = dur
 
 func _update_fx(delta: float) -> void:
+	# v2.0: corpses squash out, shards tumble, flinches settle, and the
+	# drawn sky eases toward the hour the logic says it is.
+	for cp in corpses:
+		cp["t"] = float(cp["t"]) + delta
+	corpses = corpses.filter(func(cp): return float(cp["t"]) < 0.22)
+	for sh in shards:
+		sh["ttl"] = float(sh["ttl"]) - delta
+		var sv: Vector2 = sh["vel"]
+		sv.y += 520.0 * delta
+		sh["vel"] = sv
+		sh["pos"] = (sh["pos"] as Vector2) + sv * delta
+		sh["rot"] = float(sh["rot"]) + float(sh["vrot"]) * delta
+	shards = shards.filter(func(sh): return float(sh["ttl"]) > 0.0)
+	for k in flinch.keys():
+		flinch[k]["t"] = float(flinch[k]["t"]) - delta
+		if float(flinch[k]["t"]) <= 0.0:
+			flinch.erase(k)
+	if not fallen.is_empty():
+		fallen["t"] = float(fallen["t"]) - delta
+		if float(fallen["t"]) <= 0.0:
+			fallen = {}
+	var dawn_target := 0.0
+	if state == State.PLAYING or state == State.AID_PICK or state == State.GAME_OVER:
+		dawn_target = logic.dawn()
+	if state == State.VICTORY or (state == State.GAME_OVER and over_title.text == "THE VALLEY HOLDS"):
+		dawn_target = 1.0
+	dawn_shown = move_toward(dawn_shown, dawn_target, delta * 0.35)
+	if aid_portrait != null and aid_panel.visible:
+		aid_portrait.queue_redraw()
 	for r in rings:
 		r["ttl"] = float(r["ttl"]) - delta
 		var rp := 1.0 - clampf(float(r["ttl"]) / float(r["max_ttl"]), 0.0, 1.0)
@@ -2730,6 +3861,9 @@ func debug_setup_wave3() -> void:
 	logic.kill(0, 3)
 	bolts.append({"pos": Vector2(430, 380), "row": 4, "t": 0.2, "phase": 0.5})
 	_maybe_spawn_boss() # Wave 3 is a boss wave now: Greymaw leads the escort
+	boss_intro_t = 0.0
+	if not boss.is_empty():
+		boss["y"] = float(boss["band_y"])
 	_set_message("Wave 3 — GREYMAW COMES, and his pack with him.")
 	_update_hud()
 	queue_redraw()
@@ -2747,6 +3881,10 @@ func debug_setup_boss(w: int = 3) -> void:
 	logic.wave = w - 1
 	logic.next_wave() # -> wave w, a boss wave
 	_maybe_spawn_boss()
+	if not boss.is_empty():
+		boss_intro_t = 0.0 # debug skips the name card and descent
+		boss["y"] = float(boss["band_y"])
+	dawn_shown = logic.dawn()
 	_set_message("Wave %d — boss debug (%s)." % [w, str(boss.get("kind", "none"))])
 	state = State.PLAYING
 	_update_hud()
@@ -2755,6 +3893,9 @@ func debug_setup_boss(w: int = 3) -> void:
 # ---------- Drawing ----------
 
 func _draw() -> void:
+	if state == State.PROLOGUE:
+		_draw_prologue()
+		return
 	var shake_off := Vector2.ZERO
 	if shake > 0.05:
 		shake_off = Vector2(rng.randf_range(-shake, shake), rng.randf_range(-shake, shake))
@@ -2773,6 +3914,24 @@ func _draw() -> void:
 		# Cliff edges with the glowing gems — installed, pulsing, unexplained
 		_draw_cliff(0.0)
 		_draw_cliff(VIEW.x - 22.0)
+	# The night walks toward dawn (v2.0): the sky cools and lifts, a warm
+	# band climbs behind the ridges, the moon sets and the stars go out.
+	var dn := dawn_shown
+	if dn > 0.01:
+		draw_circle(MOON, 21.0, Color(SKY_COL.lerp(Color(0.30, 0.38, 0.66), dn * 0.6), smoothstep(0.25, 0.85, dn)))
+		draw_texture_rect(dawn_cool_tex, Rect2(0, 0, VIEW.x, 384), false, Color(0.42, 0.52, 0.86, 0.40 * dn))
+		draw_texture_rect(dawn_warm_tex, Rect2(0, 230, VIEW.x, 280), false, Color(1.0, 0.56, 0.34, 0.55 * dn * dn))
+		var sun := smoothstep(0.72, 1.0, dn)
+		if sun > 0.0:
+			var sc := Vector2(700, 372)
+			draw_circle(sc, 190.0, Color(1.0, 0.72, 0.42, 0.07 * sun))
+			draw_circle(sc, 110.0, Color(1.0, 0.78, 0.5, 0.10 * sun))
+			draw_circle(sc, 46.0, Color(1.0, 0.9, 0.7, 0.18 * sun))
+		draw_rect(Rect2(Vector2.ZERO, VIEW), Color(1.0, 0.86, 0.74, 0.05 * dn))
+	if logic.omen == "bloodmoon" and state == State.PLAYING:
+		draw_circle(MOON, 17.0, Color(0.85, 0.16, 0.10, 0.6))
+		draw_circle(MOON, 34.0, Color(0.85, 0.16, 0.10, 0.10))
+		draw_rect(Rect2(Vector2.ZERO, VIEW), Color(0.5, 0.05, 0.05, 0.07))
 	# The valley breathes (v0.8): the cliff gems pulse where the painting
 	# put them, stars twinkle, mist drifts through the bowl, motes rise.
 	if bg_tex != null:
@@ -2798,7 +3957,8 @@ func _draw() -> void:
 			var sp: Vector2 = st
 			if sp.y < 250.0:
 				var tw := 0.30 + 0.30 * sin(time_s * 2.2 + sp.x * 0.7 + sp.y)
-				draw_circle(sp, 1.3, Color(0.80, 0.86, 0.97, clampf(tw, 0.05, 0.6)))
+				var star_a := (1.0 - dn) * (0.0 if logic.omen == "starless" and state == State.PLAYING else 1.0)
+				draw_circle(sp, 1.3, Color(0.80, 0.86, 0.97, clampf(tw, 0.05, 0.6) * star_a))
 		if mist_tex != null:
 			for layer in 2:
 				var mw := 700.0 + layer * 220.0
@@ -2817,45 +3977,90 @@ func _draw() -> void:
 			var ha := clampf(float(shoot_star["ttl"]) / 0.8, 0.0, 1.0) * 0.8
 			draw_line(hp - hv * 0.10, hp, Color(0.85, 0.9, 1.0, ha * 0.35), 1.5)
 			draw_line(hp - hv * 0.045, hp, Color(0.9, 0.95, 1.0, ha), 1.5)
-	# Ground
-	draw_rect(Rect2(0, GROUND_Y, VIEW.x, VIEW.y - GROUND_Y), Color(0.10, 0.08, 0.06))
-	draw_line(Vector2(0, GROUND_Y), Vector2(VIEW.x, GROUND_Y), Color("#7a6248"), 3.0)
+	# Ground (v2.0): packed earth, stones and a grass fringe, warming at dawn
+	if ground_tex != null:
+		draw_texture(ground_tex, Vector2(0, GROUND_Y - 8.0), Color(1.0, 1.0, 1.0).lerp(Color(1.25, 1.1, 0.95), dn))
+	else:
+		draw_rect(Rect2(0, GROUND_Y, VIEW.x, VIEW.y - GROUND_Y), Color(0.10, 0.08, 0.06))
+		draw_line(Vector2(0, GROUND_Y), Vector2(VIEW.x, GROUND_Y), Color("#7a6248"), 3.0)
 	# Formation — drawn at the eased origin (v0.8 glide); the frame flips at
 	# the glide's midpoint, so the march flows instead of teleporting.
 	var fi := (march_parity + (1 if _march_progress() >= 0.5 else 0)) % 2
 	var shift := _draw_origin() - logic.origin
+	# v2.0: each row carries its own soft light behind it, every monster
+	# wears an ink outline, sits centred on its honest hitbox, breathes a
+	# little out of step with its neighbours, and flinches from a death.
 	for row in DefenseLogic.ROWS:
 		for col in DefenseLogic.COLS:
-			if not swooper.is_empty() and row == int(swooper["row"]) and col == int(swooper["col"]):
-				continue # the swooper draws itself, out of formation
+			if _cell_away(row, col):
+				continue # the swooper / raider draws itself, out of formation
 			if logic.is_alive(row, col):
-				var kind := logic.kind_for(row)
-				if logic.is_cracked(row, col):
-					kind = "armour_cracked"
-				# The second wolf row wears the russet tint (v0.13, Claude's
-				# review): both wolf rows score 20 but read as one kind at a
-				# glance; the darker pack now tells them apart.
-				if kind == "wolf" and row == 2 and tex.has("wolf_dark"):
-					kind = "wolf_dark"
-				var mtex: Texture2D = (tex[kind] as Array)[fi]
-				var dp := logic.monster_pos(row, col) + shift
-				if flash.has("%d,%d" % [row, col]):
-					draw_texture_rect(mtex, Rect2(dp, mtex.get_size()), false, Color(2.2, 2.2, 2.2))
+				var kind := _mon_kind(row, col)
+				var key := "%d,%d" % [row, col]
+				var dp := (logic.monster_pos(row, col) + shift + _mon_offset(kind)).round()
+				dp.y += roundf(sin(time_s * 2.3 + float(col) * 0.75 + float(row) * 1.3) * 1.4)
+				if flinch.has(key):
+					var fl: Dictionary = flinch[key]
+					dp += (fl["dir"] as Vector2) * 4.0 * (float(fl["t"]) / 0.28)
+				if not raider.is_empty() and int(raider["phase"]) == 0 and row == int(raider["row"]) and col == int(raider["col"]):
+					continue
+				if tex_glow.has(kind):
+					var gc := Color(str(ROW_GLOW[row]))
+					gc.a = 0.20 + 0.06 * sin(time_s * 1.8 + float(row))
+					if frozen_t > 0.0:
+						gc = Color(0.55, 0.85, 1.0, 0.32)
+					draw_texture(tex_glow[kind], dp - Vector2(8, 8), gc)
+				var frames: Array = tex_outline.get(kind, tex[kind])
+				var mtex: Texture2D = frames[fi]
+				var opad := Vector2(1, 1) if tex_outline.has(kind) else Vector2.ZERO
+				if flash.has(key):
+					draw_texture(mtex, dp - opad, Color(2.2, 2.2, 2.2))
 				elif frozen_t > 0.0:
-					draw_texture_rect(mtex, Rect2(dp, mtex.get_size()), false, Color(0.62, 0.82, 1.12))
+					draw_texture(mtex, dp - opad, Color(0.62, 0.82, 1.12))
 				else:
-					draw_texture(mtex, dp)
+					draw_texture(mtex, dp - opad)
+	# The raiding wolf (v2.0): howling in its slot, leaping, tearing
+	if not raider.is_empty():
+		var rkind := _mon_kind(int(raider["row"]), int(raider["col"]))
+		var rframes: Array = tex_outline.get(rkind, tex[rkind])
+		var rt: Texture2D = rframes[fi]
+		var rp := Vector2(float(raider["x"]), float(raider["y"])).round()
+		var rph := int(raider["phase"])
+		var rcol := Color(1.6, 1.3, 1.0) if rph == 0 and int(time_s * 12.0) % 2 == 0 else Color.WHITE
+		if rph == 0:
+			rp += shift + _mon_offset(rkind)
+		var going_left := false
+		if rph == 1 or rph == 2:
+			going_left = (ROCK_XS[int(raider["rock"])] + 42.0) < (raider["from"] as Vector2).x
+		elif rph == 3:
+			going_left = logic.monster_pos(int(raider["row"]), int(raider["col"])).x < float(raider["x"])
+		var rsz := rt.get_size()
+		if going_left:
+			draw_set_transform(shake_off + rp + Vector2(rsz.x, 0), 0.0, Vector2(-1, 1))
+			draw_texture(rt, Vector2.ZERO, rcol)
+			draw_set_transform(shake_off, 0.0, Vector2.ONE)
+		else:
+			draw_texture(rt, rp, rcol)
+	# Death squashes (v2.0): a white flash, then the sprite flattens out
+	for cp in corpses:
+		var ct: Texture2D = cp["tex"]
+		var k := clampf(float(cp["t"]) / 0.22, 0.0, 1.0)
+		var csz := ct.get_size()
+		var sq := Vector2(1.0 + 0.45 * k, maxf(0.05, 1.0 - k))
+		var cpos: Vector2 = (cp["pos"] as Vector2) + Vector2(csz.x * (1.0 - sq.x) * 0.5, csz.y * (1.0 - sq.y))
+		var cc := Color(3.0, 3.0, 3.0, 1.0) if k < 0.3 else Color(1.6, 1.4, 1.2, 1.0 - k)
+		draw_texture_rect(ct, Rect2(cpos, csz * sq), false, cc)
 	# Dragon (v0.16): gold scales, flying the high road; Edwin's eye
 	# names its hoard overhead when the aid is live.
 	if not dragon.is_empty():
 		var dkey := "dragon_r" if float(dragon["dir"]) > 0.0 else "dragon"
 		var dy := 40.0 + sin(time_s * 2.6) * 3.0
-		draw_texture((tex[dkey] as Array)[0], Vector2(float(dragon["x"]), dy))
+		draw_texture((tex_outline.get(dkey, tex[dkey]) as Array)[0], Vector2(float(dragon["x"]) - 1.0, roundf(dy) - 1.0))
 		if bool(dragon.get("revealed", false)):
-			draw_string(ThemeDB.fallback_font, Vector2(float(dragon["x"]) + 26.0, dy + 82.0), "%d GOLD" % int(dragon["gold"]), HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#ffd98a"))
+			draw_string(ui_font, Vector2(float(dragon["x"]) + 26.0, dy + 82.0), "%d GOLD" % int(dragon["gold"]), HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#ffd98a"))
 	# The swooping bat, and its screech cone while the blast sounds
 	if not swooper.is_empty():
-		draw_texture((tex["bat"] as Array)[fi], Vector2(float(swooper["x"]), float(swooper["y"])))
+		draw_texture((tex_outline.get("bat", tex["bat"]) as Array)[fi], Vector2(float(swooper["x"]), float(swooper["y"])).round() - Vector2(1, 1))
 		if int(swooper["phase"]) == 1:
 			# The beam as it stands NOW (v0.16.1): a wobbling frustum
 			# from the bat's mouth to its leading edge, rings riding it.
@@ -2931,9 +4136,30 @@ func _draw() -> void:
 		if ar_w > 0.5:
 			draw_rect(Rect2(bar.position + Vector2(hp_w, 0.0), Vector2(ar_w, bar.size.y)), Color("#9fb4c8"))
 		draw_rect(bar, Color("#c9a86a"), false, 1.5)
-		draw_string(ThemeDB.fallback_font, Vector2(VIEW.x * 0.5 - 34.0, 82.0), str(boss["name"]), HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffd98a"))
+		draw_string(ui_font, Vector2(VIEW.x * 0.5 - 34.0, 82.0), str(boss["name"]), HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffd98a"))
 		if int(boss["max_armor"]) > 0:
-			draw_string(ThemeDB.fallback_font, Vector2(VIEW.x * 0.5 + 156.0, 99.0), "ARMOR %d" % int(boss["armor"]), HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9fb4c8"))
+			draw_string(ui_font, Vector2(VIEW.x * 0.5 + 156.0, 99.0), "ARMOR %d" % int(boss["armor"]), HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9fb4c8"))
+	# The boss death ceremony (v2.0): it shudders and flares white between
+	# blasts; the Custodian sinks to a knee and its chest gem dims.
+	if not boss_dying.is_empty() and boss_dying["tex"] != null:
+		var dk := clampf(float(boss_dying["t"]) / CEREMONY, 0.0, 1.0)
+		var dpos: Vector2 = boss_dying["pos"]
+		var dsz: Vector2 = boss_dying["size"]
+		var jit := Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-2.0, 2.0)) * (0.4 + dk)
+		var sink := 0.0
+		if str(boss_dying["kind"]) == "custodian":
+			sink = 28.0 * dk
+		var fl := 1.0 + (1.4 if int(time_s * 16.0) % 3 == 0 else 0.0) * dk
+		draw_texture_rect(boss_dying["tex"], Rect2(dpos + jit + Vector2(0, sink), dsz), false, Color(fl, fl * 0.95, fl * 0.9))
+		if str(boss_dying["kind"]) == "custodian":
+			var gcen := dpos + Vector2(dsz.x * 0.5, dsz.y * 0.36 + sink)
+			draw_circle(gcen, 17.0, Color(0.3, 0.95, 0.88, 0.25 * (1.0 - dk)))
+	for sh in shards:
+		var sa := clampf(float(sh["ttl"]) / float(sh["max"]), 0.0, 1.0)
+		var ssz: Vector2 = sh["size"]
+		draw_set_transform(shake_off + (sh["pos"] as Vector2) + ssz * 0.5, float(sh["rot"]), Vector2.ONE)
+		draw_texture_rect_region(sh["tex"], Rect2(-ssz * 0.5, ssz), sh["src"], Color(1, 1, 1, sa))
+		draw_set_transform(shake_off, 0.0, Vector2.ONE)
 	# Gem lances (v0.18): a ring gathers on the ground line, narrows —
 	# then the sky strikes. The flash is one bright breath of a column.
 	for l in lances:
@@ -2953,9 +4179,25 @@ func _draw() -> void:
 	# bottom-anchored, so the taller generated sprite (40x60) plants its feet
 	# exactly where the code archer's did; the code texture (45x51) lands
 	# identically.
+	# The fallen archer (v2.0): the one who fell lies on the line a moment,
+	# fading, while a relief beam brings the next archer onto it.
+	if not fallen.is_empty():
+		var ft := (tex_outline.get("archer", tex["archer"]) as Array)[0] as Texture2D
+		var fa := clampf(float(fallen["t"]) / 1.2, 0.0, 1.0)
+		var fsz := ft.get_size()
+		var fpiv := Vector2(float(fallen["x"]) + ARCHER_W * 0.5, ARCHER_Y + 50.0)
+		var rot := -float(fallen.get("face", 1.0)) * PI * 0.5 * clampf((1.2 - float(fallen["t"])) / 0.25, 0.0, 1.0)
+		draw_set_transform(shake_off + fpiv, rot, Vector2.ONE)
+		draw_texture(ft, Vector2(-fsz.x * 0.5, -fsz.y), Color(0.75, 0.55, 0.5, fa))
+		draw_set_transform(shake_off, 0.0, Vector2.ONE)
+	if relief_t > 0.0 and state == State.PLAYING:
+		var ra := clampf(relief_t / 0.55, 0.0, 1.0)
+		var rx := archer_x + ARCHER_W * 0.5
+		draw_rect(Rect2(rx - 16.0, 0, 32.0, ARCHER_Y + 52.0), Color(1.0, 0.85, 0.55, 0.10 * ra))
+		draw_rect(Rect2(rx - 4.0, 0, 8.0, ARCHER_Y + 52.0), Color(1.0, 0.95, 0.8, 0.35 * ra))
 	var blink := invuln_t > 0.0 and int(time_s * 10.0) % 2 == 0
 	if state != State.GAME_OVER and not blink:
-		var atex := (tex["archer"] as Array)[0] as Texture2D
+		var atex := (tex_outline.get("archer", tex["archer"]) as Array)[0] as Texture2D
 		var asz := atex.get_size()
 		# v0.9 animation: he breathes at rest, bobs and leans into a walk,
 		# and dips for a beat after loosing. The pivot sits at his feet, so
@@ -2963,12 +4205,27 @@ func _draw() -> void:
 		var moving := last_move_t > 0.0
 		var bob := absf(sin(walk_t * 2.0)) * 2.6 if moving else sin(time_s * 1.7) * 0.8
 		var lean := (archer_face * 0.055 + sin(walk_t * 2.0) * 0.02) if moving else 0.0
+		var squash := 1.0
 		if kick_t > 0.0:
 			bob -= 1.5
 			lean -= archer_face * 0.05
-		var pivot := Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y + 51.0)
-		draw_set_transform(pivot, lean, Vector2.ONE)
-		draw_texture(atex, Vector2(-asz.x / 2.0, -asz.y - bob))
+			squash = 1.0 - 0.06 * (kick_t / 0.16)
+		if stun_t > 0.0:
+			lean = sin(time_s * 14.0) * 0.09
+		var pivot := Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y + 52.0).round()
+		# a soft shadow under his feet
+		draw_set_transform(shake_off + pivot + Vector2(0, -1), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, 17.0, Color(0, 0, 0, 0.35))
+		draw_set_transform(shake_off + pivot, lean, Vector2(2.0 - squash, squash))
+		var amod := Color(1.0, 1.0, 1.0).lerp(Color(1.12, 1.02, 0.9), dn)
+		if stun_t > 0.0:
+			amod = Color(0.8, 1.15, 1.1)
+		draw_texture(atex, Vector2(-asz.x / 2.0, -asz.y - bob).round(), amod)
+		# the bowstring sings for a beat after loosing
+		if kick_t > 0.0:
+			var sx := asz.x * 0.5 - 7.0
+			var vib := sin(time_s * 90.0) * 1.6 * (kick_t / 0.16)
+			draw_line(Vector2(sx + vib, -asz.y + 4.0 - bob), Vector2(sx - vib, -bob - 8.0), Color(1.0, 0.95, 0.8, 0.8), 1.0)
 		draw_set_transform(shake_off, 0.0, Vector2.ONE)
 		# Stun stars (v0.16): the screech leaves them circling his head
 		if stun_t > 0.0:
@@ -2979,15 +4236,28 @@ func _draw() -> void:
 	# Arrows
 	for a in arrows:
 		var p: Vector2 = a["pos"]
-		draw_line(p + Vector2(0, 14), p, Color("#e8ddc4"), 3.0)
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-4, 2), p + Vector2(4, 2), p + Vector2(0, -5)]), Color("#ffd98a"))
+		var tail := Vector2(-float(a.get("vx", 0.0)) / ARROW_SPEED, 1.0).normalized()
+		draw_line(p + tail * 34.0, p + tail * 14.0, Color(1.0, 0.85, 0.55, 0.18), 3.0)
+		draw_line(p + tail * 16.0, p, Color("#e8ddc4"), 2.5)
+		draw_line(p + tail * 16.0, p + tail * 12.0 + Vector2(-3, 2), Color("#c9a86a"), 1.5)
+		draw_line(p + tail * 16.0, p + tail * 12.0 + Vector2(3, 2), Color("#c9a86a"), 1.5)
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-4, 2), p + Vector2(4, 2), p + Vector2(0, -6)]), Color("#ffd98a"))
 	# Gloom bolts — teal, gem-touched
+	# Gloom bolts (v2.0): violet now, so danger never shares a colour
+	# with the teal of magic; a fog omen hides them until they're close.
 	for b in bolts:
 		var p2: Vector2 = b["pos"]
-		var col := Color("#3fd8c2")
-		draw_circle(p2, 4.5, col)
-		draw_circle(p2, 2.2, Color("#a8fff2"))
-		draw_line(p2 + Vector2(0, -13), p2, Color(0.25, 0.85, 0.76, 0.4), 3.0)
+		var ba := 1.0
+		if logic.omen == "fog":
+			ba = clampf((p2.y - 380.0) / 70.0, 0.0, 1.0)
+		if ba <= 0.0:
+			continue
+		var gn := bool(b.get("gnaw", false))
+		var col := BOLT_COL if not gn else Color("#d0508a")
+		draw_circle(p2, 9.0, Color(col, 0.18 * ba))
+		draw_line(p2 + Vector2(0, -16), p2, Color(col, 0.45 * ba), 3.5)
+		draw_circle(p2, 4.8, Color(col, ba))
+		draw_circle(p2, 2.2, Color(BOLT_CORE, ba))
 	# Falling sparks (v0.9) — catch one to gain its spell
 	for d in drops:
 		var dpos: Vector2 = d["pos"]
@@ -3045,10 +4315,26 @@ func _draw() -> void:
 		var ra := (1.0 - float(r["r"]) / float(r["max_r"])) * 0.85
 		draw_arc(r["pos"], float(r["r"]), 0.0, TAU, 64, Color(rc, ra), 2.5)
 	# Floating score text
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = ui_font
 	for f in floats:
-		draw_string(font, f["pos"], f["text"], HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 20, f["color"])
+		var fc: Color = f["color"]
+		fc.a = clampf(float(f["ttl"]) / 0.3, 0.0, 1.0)
+		draw_string_outline(font, f["pos"], f["text"], HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0, 0, 0, 0.7 * fc.a))
+		draw_string(font, f["pos"], f["text"], HorizontalAlignment.HORIZONTAL_ALIGNMENT_LEFT, -1, 18, fc)
 
+	# Boss name card (v2.0): a band slides in while the boss descends
+	if boss_intro_t > 0.0 and not boss.is_empty():
+		var it := 1.0 - boss_intro_t / BOSS_INTRO
+		var ca := clampf(minf(it / 0.15, (1.0 - it) / 0.2), 0.0, 1.0)
+		var slide := (1.0 - smoothstep(0.0, 0.2, it)) * -260.0
+		var by := 300.0
+		draw_rect(Rect2(0, by, VIEW.x, 92), Color(0.03, 0.02, 0.01, 0.78 * ca))
+		draw_line(Vector2(0, by), Vector2(VIEW.x, by), Color(0.79, 0.66, 0.42, ca), 2.0)
+		draw_line(Vector2(0, by + 92), Vector2(VIEW.x, by + 92), Color(0.79, 0.66, 0.42, ca), 2.0)
+		var nm := str(boss["name"])
+		var ep := str(EverwoodStory.BOSSES[str(boss["kind"])]["epithet"]).to_upper()
+		draw_string(title_font, Vector2(slide, by + 52), nm, HORIZONTAL_ALIGNMENT_CENTER, VIEW.x, 44, Color(1.0, 0.85, 0.54, ca))
+		draw_string(ui_font, Vector2(-slide, by + 80), ep, HORIZONTAL_ALIGNMENT_CENTER, VIEW.x, 17, Color(0.62, 0.85, 0.81, ca))
 	if flash_t > 0.0:
 		draw_rect(Rect2(0, 0, VIEW.x, VIEW.y), Color(flash_col, 0.26 * flash_t / flash_max))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -3063,24 +4349,123 @@ func _draw_cliff(x: float) -> void:
 		draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -7), ctr + Vector2(5, 0), ctr + Vector2(0, 7), ctr + Vector2(-5, 0)]), c)
 
 func _draw_rocks() -> void:
-	# Wooden stockades (the designer, Nov 10, 2026 — supersedes the castle wall):
-	# every cell a slice of log. Logs read through per-log shading, a dark
-	# seam where logs meet (every second column), grain speckle, a darker
-	# binding crossbeam row, and a sharpened point on any log top the
-	# erosion exposes — so damage leaves jagged, splintered ends.
+	# Wooden stockades (the designer, Nov 10, 2026; v2.0 depth pass): every cell a
+	# slice of log. A cast shadow grounds each stockade, a darker back face
+	# gives the logs thickness, logs read through per-log shading and dark
+	# seams, and wherever the erosion has bitten, the wood around the wound
+	# is scorched dark with the odd ember — so damage reads at a glance.
 	var shades := [Color("#8a6a45"), Color("#7d5f3c"), Color("#96754e")]
+	var sw := DefenseLogic.ROCK_W * ROCK_CELL
+	var sh := DefenseLogic.ROCK_H * ROCK_CELL
+	var warm := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 1.02, 0.9), dawn_shown)
 	for r in DefenseLogic.ROCK_COUNT:
+		var ox := ROCK_XS[r]
+		draw_set_transform(Vector2(ox + sw * 0.5 + 6.0, ROCK_TOP + sh + 4.0), 0.0, Vector2(1.0, 0.22))
+		draw_circle(Vector2.ZERO, sw * 0.62, Color(0, 0, 0, 0.32))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# back face
 		for cy in DefenseLogic.ROCK_H:
 			for cx in DefenseLogic.ROCK_W:
 				if logic.rock_solid(r, cx, cy):
-					var rect := Rect2(ROCK_XS[r] + cx * ROCK_CELL, ROCK_TOP + cy * ROCK_CELL, ROCK_CELL, ROCK_CELL)
-					var shade: Color = shades[(cx / 2 + r) % 3].darkened(cy * 0.018)
-					if cy == 5:
-						shade = shade.darkened(0.22)
-					draw_rect(rect, shade)
-					if cx % 2 == 0:
-						draw_line(rect.position, rect.position + Vector2(0, ROCK_CELL), Color(0.16, 0.10, 0.05, 0.55), 1.5)
-					if (cx * 31 + cy * 17) % 7 == 0:
-						draw_circle(rect.position + Vector2(3, 3), 1.1, Color(0.2, 0.13, 0.06, 0.5))
-					if cy == 0 or not logic.rock_solid(r, cx, cy - 1):
-						draw_colored_polygon(PackedVector2Array([rect.position + Vector2(0, 1), rect.position + Vector2(ROCK_CELL, 1), rect.position + Vector2(ROCK_CELL / 2.0, -3.5)]), shade.lightened(0.25))
+					draw_rect(Rect2(ox + cx * ROCK_CELL + 3.0, ROCK_TOP + cy * ROCK_CELL - 3.0, ROCK_CELL, ROCK_CELL), Color("#3b2a1a"))
+		for cy in DefenseLogic.ROCK_H:
+			for cx in DefenseLogic.ROCK_W:
+				if not logic.rock_solid(r, cx, cy):
+					continue
+				var rect := Rect2(ox + cx * ROCK_CELL, ROCK_TOP + cy * ROCK_CELL, ROCK_CELL, ROCK_CELL)
+				var shade: Color = shades[(cx / 2 + r) % 3].darkened(cy * 0.018)
+				if cy == 5:
+					shade = shade.darkened(0.22)
+				# scorch: a solid cell beside a bitten-out one
+				var scorched := false
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nx: int = cx + d.x
+					var ny: int = cy + d.y
+					if nx >= 0 and ny >= 0 and nx < DefenseLogic.ROCK_W and ny < DefenseLogic.ROCK_H:
+						if rock_tpl[ny * DefenseLogic.ROCK_W + nx] == 1 and not logic.rock_solid(r, nx, ny):
+							scorched = true
+				if scorched:
+					shade = shade.darkened(0.42)
+				shade = shade * warm
+				draw_rect(rect, shade)
+				if cx % 2 == 0:
+					draw_line(rect.position, rect.position + Vector2(0, ROCK_CELL), Color(0.16, 0.10, 0.05, 0.55), 1.5)
+				if (cx * 31 + cy * 17) % 7 == 0:
+					draw_circle(rect.position + Vector2(3, 3), 1.1, Color(0.2, 0.13, 0.06, 0.5))
+				if scorched and (cx * 13 + cy * 7 + r) % 5 == 0:
+					var ember := 0.5 + 0.5 * sin(time_s * 3.0 + float(cx * 3 + cy))
+					draw_circle(rect.position + Vector2(3, 3), 1.2, Color(1.0, 0.55, 0.2, 0.55 * ember))
+				if cy == 0 or not logic.rock_solid(r, cx, cy - 1):
+					draw_colored_polygon(PackedVector2Array([rect.position + Vector2(0, 1), rect.position + Vector2(ROCK_CELL, 1), rect.position + Vector2(ROCK_CELL / 2.0, -3.5)]), shade.lightened(0.25))
+
+## The prologue's scenes (v2.0), drawn from the game's own art: the
+## valley painting slowly pushing in, darkened, with each panel's props.
+func _draw_prologue() -> void:
+	var pd: Dictionary = EverwoodStory.PROLOGUE[prologue_i]
+	var scene := str(pd["scene"])
+	var t := prologue_t
+	var z := 1.0 + 0.05 * clampf(t / 11.0, 0.0, 1.0)
+	var foc := {"pass": Vector2(200, 380), "cave": Vector2(980, 450), "halls": Vector2(512, 330), "march": Vector2(512, 420)}[scene] as Vector2
+	if bg_tex != null:
+		var sz := VIEW * z
+		draw_texture_rect(bg_tex, Rect2(foc - foc * z, sz), false)
+	draw_rect(Rect2(Vector2.ZERO, VIEW), Color(0.02, 0.02, 0.05, 0.45 if scene != "halls" else 0.78))
+	match scene:
+		"pass":
+			# the rockfall across the pass, and dust still settling
+			var heap := PackedVector2Array([Vector2(0, 470), Vector2(70, 400), Vector2(150, 430), Vector2(230, 380), Vector2(330, 450), Vector2(380, 520), Vector2(0, 520)])
+			draw_colored_polygon(heap, Color(0.09, 0.08, 0.09))
+			var dr := RandomNumberGenerator.new()
+			dr.seed = 11
+			for i in 26:
+				var bx := dr.randf_range(10.0, 370.0)
+				var by := dr.randf_range(400.0, 510.0)
+				draw_circle(Vector2(bx, by), dr.randf_range(4.0, 11.0), Color(0.16, 0.15, 0.16))
+			for i in 40:
+				var px := fmod(dr.randf_range(0.0, 400.0) + t * dr.randf_range(4.0, 12.0), 420.0)
+				var py := dr.randf_range(300.0, 500.0) - fmod(t * 6.0 + float(i) * 13.0, 120.0)
+				draw_circle(Vector2(px, py), 1.4, Color(0.7, 0.66, 0.6, 0.25))
+		"cave":
+			# the crack in the cliff, the gem's light, and a small figure
+			var gp := Vector2(980, 448)
+			var pulse := 0.75 + 0.25 * sin(t * 2.4)
+			for r in [140.0, 90.0, 52.0, 26.0]:
+				draw_circle(gp, r * pulse, Color(0.25, 0.9, 0.8, 0.08))
+			draw_circle(gp, 7.0, Color(0.85, 1.0, 0.97, 0.95))
+			var cx := 880.0 + minf(t * 8.0, 40.0)
+			var cy := 600.0
+			draw_circle(Vector2(cx, cy - 22.0), 6.0, Color(0.06, 0.05, 0.05))
+			draw_colored_polygon(PackedVector2Array([Vector2(cx - 8.0, cy), Vector2(cx + 8.0, cy), Vector2(cx + 3.0, cy - 17.0), Vector2(cx - 3.0, cy - 17.0)]), Color(0.06, 0.05, 0.05))
+			draw_circle(Vector2(cx + 9.0, cy - 12.0), 2.6, Color(0.5, 1.0, 0.92, 0.9 * pulse))
+		"halls":
+			# the Vaelith's construct, standing in the dark of its hall
+			if tex.has("custodian"):
+				var ct: Texture2D = (tex["custodian"] as Array)[0]
+				var csz := ct.get_size() * 2.0
+				var cp := Vector2((VIEW.x - csz.x) * 0.5, 120.0 + sin(t * 0.8) * 3.0)
+				draw_texture_rect(ct, Rect2(cp, csz), false, Color(0.25, 0.4, 0.42, 0.55))
+				var gc := cp + Vector2(csz.x * 0.5, csz.y * 0.36)
+				var gpulse := 0.6 + 0.4 * sin(t * 1.6)
+				draw_circle(gc, 40.0 * gpulse, Color(0.3, 0.95, 0.88, 0.12))
+				draw_circle(gc, 12.0, Color(0.6, 1.0, 0.95, 0.7 * gpulse))
+			for i in 6:
+				var px2 := 90.0 + i * 170.0
+				draw_rect(Rect2(px2, 60, 26, 460), Color(0.05, 0.07, 0.09, 0.9))
+		"march":
+			# ranks of the deep cresting the ridge, the archer on the wall
+			var kinds := ["bat", "wolf", "wolf_dark", "rat"]
+			for row in 4:
+				var k: String = kinds[row]
+				if not tex.has(k):
+					continue
+				var mt: Texture2D = (tex[k] as Array)[int(t * 2.0) % 2]
+				for col in 11:
+					var mx := 150.0 + col * 66.0 + sin(t * 0.6) * 20.0
+					var my := 150.0 + row * 48.0 + t * 4.0
+					draw_texture(mt, Vector2(mx, my).round(), Color(0.55, 0.6, 0.75, minf(1.0, t / 2.0)))
+			var at: Texture2D = (tex_outline.get("archer", tex["archer"]) as Array)[0]
+			draw_texture(at, Vector2(VIEW.x * 0.5 - 20.0, 430.0), Color(1.1, 1.0, 0.9))
+	# letterbox and the caption plate behind the words
+	draw_rect(Rect2(0, 0, VIEW.x, 40), Color(0, 0, 0, 1))
+	draw_rect(Rect2(0, 500, VIEW.x, VIEW.y - 500), Color(0.03, 0.02, 0.01, 0.82))
+	draw_line(Vector2(80, 506), Vector2(VIEW.x - 80, 506), Color(0.79, 0.66, 0.42, 0.7), 1.5)

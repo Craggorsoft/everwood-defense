@@ -37,7 +37,7 @@ func _run() -> void:
 	if m.state == 5: # SPLASH
 		m._leave_splash()
 		await _frames(3)
-	check(m.VERSION == "v1.1.2", "version identity is v1.1.2 (got %s)" % m.VERSION)
+	check(m.VERSION == "v2.0", "version identity is v2.0 (got %s)" % m.VERSION)
 	# HUD regression (v1.1.2): the wave label's longest realistic lines
 	# must fit its rect — the one-line version silently clipped
 	# "ARCHERS" off the real 1024-wide view.

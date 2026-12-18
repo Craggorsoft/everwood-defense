@@ -10,8 +10,14 @@ extends Control
 ## through the "game_shell" group, and the shell also reads the same cfg
 ## at boot so the cabinet is right before the game even asks.
 
-const SCREEN_RECT := Rect2(187, 146, 906, 680) # matches the bezel's window
-const FULL_RECT := Rect2(0, 0, 1280, 960)
+## v2.0: the bezel was re-mastered at 1448x1086 so its window holds the
+## game's 1024x768 screen at exactly 1:1 — no more 0.885x shrink smearing
+## the pixel art. The game renders crisp (nearest filtering) into a fixed
+## 1024x768 SubViewport; only the finished cabinet image is scaled to the
+## monitor, once, smoothly.
+const SCREEN_RECT := Rect2(212, 165, 1024, 768) # matches the bezel's window
+const FULL_RECT := Rect2(0, 0, 1448, 1086)
+const GAME_SIZE := Vector2(1024, 768)
 
 var screen_box: SubViewportContainer
 var bezel_rect: TextureRect
@@ -33,7 +39,10 @@ func _ready() -> void:
 	add_child(bg)
 	screen_box = SubViewportContainer.new()
 	screen_box.name = "Screen"
-	screen_box.stretch = true
+	screen_box.stretch = false
+	screen_box.size = GAME_SIZE
+	# Smooth only the final cabinet-level scale; inside, nearest rules.
+	screen_box.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var vp := SubViewport.new()
 	vp.name = "SubViewport"
 	vp.size = Vector2i(1024, 768)
@@ -72,9 +81,11 @@ func apply_display(b: bool, c: bool) -> void:
 	bezel_rect.visible = bezel_on
 	if bezel_on:
 		screen_box.position = SCREEN_RECT.position
-		screen_box.size = SCREEN_RECT.size
+		screen_box.scale = Vector2.ONE
 	else:
-		screen_box.position = FULL_RECT.position
-		screen_box.size = FULL_RECT.size
+		# Bezel off: the 4:3 screen fills the 4:3 window, scaled once.
+		var k := FULL_RECT.size.y / GAME_SIZE.y
+		screen_box.position = (FULL_RECT.size - GAME_SIZE * k) * 0.5
+		screen_box.scale = Vector2(k, k)
 	if crt_mat != null:
 		crt_mat.set_shader_parameter("enabled", crt_on)

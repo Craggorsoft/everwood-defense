@@ -53,9 +53,14 @@ func _run() -> void:
 	add_child(shell)
 	await _frames(8)
 	var game = shell.get_node("Screen/SubViewport/Game")
+	# v2.0: a fresh profile opens with the prologue and the captain's
+	# name; these probes test the shell's plumbing, so they arrive as a
+	# returning captain (tests/v2_flow covers the first-run path).
+	game.settings["seen_prologue"] = true
+	game.settings["captain"] = "TESTER"
 	check(game != null, "game instance lives in the shell viewport")
 	check(shell.bezel_rect.visible, "bezel on at boot")
-	check(shell.screen_box.size == Vector2(906, 680), "screen sits in the bezel window (%s)" % shell.screen_box.size)
+	check(shell.screen_box.position == Vector2(212, 165) and shell.screen_box.size == Vector2(1024, 768) and shell.screen_box.scale == Vector2.ONE, "screen sits 1:1 in the bezel window (%s %s)" % [shell.screen_box.position, shell.screen_box.size])
 
 	# The splash runs first (v0.14.2): any key leaves it for the title,
 	# and the dismissing keypress must NOT also start the game.
@@ -99,7 +104,7 @@ func _run() -> void:
 	game.settings["bezel"] = false
 	game._push_display()
 	await _frames(3)
-	check(not shell.bezel_rect.visible and shell.screen_box.size == Vector2(1280, 960), "bezel off fills the window")
+	check(not shell.bezel_rect.visible and shell.screen_box.size * shell.screen_box.scale.y == Vector2(1448, 1086), "bezel off fills the window")
 	game.settings["bezel"] = true
 	game.settings["crt"] = false
 	game._push_display()

@@ -59,6 +59,8 @@ func _run() -> void:
 	for i in 10:
 		m._hit_boss(Vector2(500, 150))
 	check(m.boss.is_empty(), "fifteen hits fell the Alpha")
+	check(not m.boss_dying.is_empty() and m.state == 1, "the death ceremony holds the wave open")
+	m.debug_skip_ceremony() # v2.0: the stagger-and-shatter beat, fast-forwarded
 	check(m.state == 4, "boss death clears the wave to the aid pick (state=%d)" % m.state)
 	check(m.logic.score >= 500, "boss score banked (score=%d)" % m.logic.score)
 
@@ -89,6 +91,8 @@ func _run() -> void:
 	for i in 4:
 		m._hit_boss(Vector2(500, 150))
 	check(m.boss.is_empty(), "twenty hits fell the Matriarch")
+	check(not m.boss_dying.is_empty() and m.state == 1, "the death ceremony holds the wave open")
+	m.debug_skip_ceremony() # v2.0: the stagger-and-shatter beat, fast-forwarded
 	check(m.brood.is_empty(), "her brood scatters when she falls")
 	check(m.state == 4, "Matriarch death clears to the aid pick (state=%d)" % m.state)
 
@@ -114,6 +118,8 @@ func _run() -> void:
 	for i in 12:
 		m._hit_boss(Vector2(500, 150))
 	check(m.boss.is_empty(), "twenty-six hits fell the Warden")
+	check(not m.boss_dying.is_empty() and m.state == 1, "the death ceremony holds the wave open")
+	m.debug_skip_ceremony() # v2.0: the stagger-and-shatter beat, fast-forwarded
 	check(m.state == 4, "Warden death clears to the aid pick (state=%d)" % m.state)
 
 	# --- The Custodian (wave 12, v0.18): the campaign's end ---
@@ -157,6 +163,8 @@ func _run() -> void:
 	for i in 8:
 		m._hit_boss(Vector2(500, 150))
 	check(m.boss.is_empty(), "thirty-four hits fell the Custodian")
+	check(not m.boss_dying.is_empty() and m.state == 1, "the death ceremony holds the wave open")
+	m.debug_skip_ceremony() # v2.0: the stagger-and-shatter beat, fast-forwarded
 	check(m.state == 6, "his fall at wave 12 is the victory (state=%d)" % m.state)
 	check(m.victory_panel.visible, "THE VALLEY HOLDS panel shows")
 	# The endless watch runs through the ordinary intermission

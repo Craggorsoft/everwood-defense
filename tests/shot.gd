@@ -48,6 +48,7 @@ func _run() -> void:
 	while not m.boss.is_empty():
 		m.boss["phase_invuln"] = 0.0
 		m._hit_boss(Vector2(512, 180))
+	m.debug_skip_ceremony()
 	await _snap("victory")
 	m.debug_setup_gameplay()
 	m.debug_force_swoop()

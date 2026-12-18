@@ -1,8 +1,11 @@
 class_name DefenseLogic
 extends RefCounted
 
-## Pure game logic for Everwood Defense M0 — no scene dependencies, headless-testable.
-## Faithful Space Invaders rules, Everwood skin (concept: EVERWOOD_DEFENSE_CONCEPT.md, decisions Nov 9, 2026).
+## Pure game logic for Everwood Defense — no scene dependencies, headless-testable.
+## A fixed-shooter siege in the Everwood universe (concept: EVERWOOD_DEFENSE_CONCEPT.md,
+## decisions Nov 9, 2026). v2.0 adds the streak multiplier, companion ranks,
+## endless-watch omens, scaling pack-train prices and the night's progress
+## toward dawn.
 
 const ROWS := 5
 const COLS := 11
@@ -66,6 +69,68 @@ var boss_wave := false # current wave is a boss wave (v0.14)
 static func is_boss_wave(n: int) -> bool:
 	return n % 3 == 0
 var thal_slow := false
+var thal_mult := THAL_SLOW # rank-scaled march slow (v2.0)
+
+# --- v2.0: the streak. Consecutive arrows that strike something build
+# it; a wasted arrow (sky or stockade) or a fall breaks it. The streak
+# multiplies kill score: x1, x2 at 5, x3 at 10, x4 at 20.
+const STREAK_STEPS: Array[int] = [5, 10, 20]
+var streak := 0
+var best_streak := 0
+
+func mult() -> int:
+	var m := 1
+	for s in STREAK_STEPS:
+		if streak >= s:
+			m += 1
+	return m
+
+## An arrow struck something. Returns true when the multiplier rose.
+func register_hit() -> bool:
+	var before := mult()
+	streak += 1
+	best_streak = maxi(best_streak, streak)
+	return mult() > before
+
+## An arrow was wasted, or the archer fell. Returns the streak lost.
+func register_miss() -> int:
+	var lost := streak
+	streak = 0
+	return lost
+
+# --- v2.0: companion ranks. Choosing the same ally again in a run
+# deepens their aid (rank 1..3). Ranks reset with the run.
+const MAX_RANK := 3
+const SERRA_BY_RANK: Array[int] = [0, 36, 60, 100]
+const THAL_BY_RANK: Array[float] = [1.0, 1.35, 1.5, 1.7]
+const BRAM_BY_RANK: Array[float] = [0.0, 10.0, 18.0, 30.0]
+var aid_ranks := {}
+
+func rank_of(id: String) -> int:
+	return int(aid_ranks.get(id, 0))
+
+# --- v2.0: the endless watch draws omens. From wave 13, ordinary waves
+# roll one; boss waves never do.
+const OMENS: Array[String] = ["fog", "gale", "bloodmoon", "swarm", "starless"]
+var omen := ""
+
+func roll_omen(rng: RandomNumberGenerator) -> String:
+	omen = ""
+	if wave > 12 and not boss_wave:
+		omen = OMENS[rng.randi_range(0, OMENS.size() - 1)]
+	return omen
+
+## The night's progress toward dawn (v2.0): 0 at the first wave of a
+## night, 1 at its twelfth. The campaign is one night; every further
+## twelve waves of the endless watch is another.
+func dawn() -> float:
+	return clampf(float((wave - 1) % 12) / 11.0, 0.0, 1.0)
+
+## Pack-train prices climb as the night wears on (v2.0): +8% a wave,
+## rounded to 5 gold.
+func shop_price(base: int) -> int:
+	var p := float(base) * (1.0 + 0.08 * float(wave - 1))
+	return int(round(p / 5.0)) * 5
 var bram_bow := false # scene enforces two arrows in flight for its first seconds
 var edwin_eye := false # scene reveals the dragon's gold when it crosses
 var temp_life := false # Pell's spare archer: consumed before a real life
@@ -77,6 +142,10 @@ func reset_game() -> void:
 	wave = 1
 	score = 0
 	gold = 0
+	streak = 0
+	best_streak = 0
+	aid_ranks = {}
+	omen = ""
 	lives = int(diff()["lives"])
 	extra_life_given = false
 	reset_formation()
@@ -84,6 +153,7 @@ func reset_game() -> void:
 
 func reset_formation() -> void:
 	aid = ""
+	omen = ""
 	thal_slow = false
 	bram_bow = false
 	edwin_eye = false
@@ -155,7 +225,9 @@ func march_interval() -> float:
 	var iv := base * pow(0.92, float(wave - 1))
 	iv *= float(diff()["march"])
 	if thal_slow:
-		iv *= THAL_SLOW
+		iv *= thal_mult
+	if omen == "swarm":
+		iv *= 0.85
 	return iv
 
 ## Advance the formation one step. Returns "move" or "drop" (edge hit: reverse + descend).
@@ -309,13 +381,17 @@ func set_aid(id: String) -> int:
 	bram_bow = false
 	edwin_eye = false
 	temp_life = false
+	if AIDS.has(id):
+		aid_ranks[id] = mini(rank_of(id) + 1, MAX_RANK)
+	var rank := maxi(rank_of(id), 1)
 	match id:
 		"serra":
-			return serra_restore()
+			return serra_restore(SERRA_BY_RANK[rank])
 		"pell":
 			temp_life = true
 		"thal":
 			thal_slow = true
+			thal_mult = THAL_BY_RANK[rank]
 		"bram":
 			bram_bow = true
 		"edwin":
@@ -339,7 +415,7 @@ func most_damaged_rock() -> int:
 ## Serra's crew re-stacks stone: restore up to SERRA_RESTORE missing silhouette
 ## cells on the most-damaged boulder, bottom rows first (a stable rebuild).
 ## Returns how many cells came back; 0 when there is nothing to rebuild.
-func serra_restore() -> int:
+func serra_restore(amount: int = SERRA_RESTORE) -> int:
 	var rock := most_damaged_rock()
 	if rock < 0:
 		return 0
@@ -351,7 +427,7 @@ func serra_restore() -> int:
 	xs.sort_custom(func(a, b): return absf(float(a) - 6.5) < absf(float(b) - 6.5))
 	for y in range(ROCK_H - 1, -1, -1):
 		for x in xs:
-			if restored >= SERRA_RESTORE:
+			if restored >= amount:
 				return restored
 			var i := y * ROCK_W + x
 			if template[i] == 1 and rock_cells[rock][i] == 0:

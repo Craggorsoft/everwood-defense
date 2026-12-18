@@ -59,6 +59,11 @@ func _run() -> void:
 	add_child(shell)
 	await _frames(8)
 	var game = shell.get_node("Screen/SubViewport/Game")
+	# v2.0: a fresh profile opens with the prologue and the captain's
+	# name; these probes test the shell's plumbing, so they arrive as a
+	# returning captain (tests/v2_flow covers the first-run path).
+	game.settings["seen_prologue"] = true
+	game.settings["captain"] = "TESTER"
 	_key(KEY_ENTER) # splash -> title
 	await _frames(8)
 	check(game.state == 0, "at the title")

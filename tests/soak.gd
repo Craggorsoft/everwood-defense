@@ -111,12 +111,14 @@ func _clear_formation(m) -> void:
 
 func _kill_boss(m) -> void:
 	var guard := 0
+	m.boss_intro_t = 0.0 # v2.0: the name card is skipped in the walk
 	while not m.boss.is_empty() and guard < 300:
 		m.boss["shield"] = false
 		if m.boss.has("phase_invuln"):
 			m.boss["phase_invuln"] = 0.0
 		m._hit_boss(Vector2(512, 200))
 		guard += 1
+	m.debug_skip_ceremony()
 
 func _campaign_phase() -> void:
 	var m = load("res://scenes/game.tscn").instantiate()
