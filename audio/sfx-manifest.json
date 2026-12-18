@@ -1,0 +1,126 @@
+{
+ "source": "ElevenLabs sound effects v3 (eleven_text_to_sound_v3), flow nIJqP1PNWGS8jtym7Ky7",
+ "mastering": "trimmed to onset, 80ms fade-out, gain to -23..-31 LUFS, limiter at about -7 dBFS, 44.1 kHz 128 kbps mp3",
+ "sounds": {
+  "howl": {
+   "file": "audio/sfx_howl.mp3",
+   "take": 3,
+   "generation_id": "vEEpUQ0sBqTe7EfSqYTh",
+   "sha12": "6aa695114feb"
+  },
+  "bite": {
+   "file": "audio/sfx_bite.mp3",
+   "take": 2,
+   "generation_id": "t2op9H1U95xawuN5oa0W",
+   "sha12": "16284b13a8a3"
+  },
+  "catch": {
+   "file": "audio/sfx_catch.mp3",
+   "take": 3,
+   "generation_id": "w5UNFLSoTDiJbYcrBd7P",
+   "sha12": "715f20da4ac1"
+  },
+  "ember": {
+   "file": "audio/sfx_ember.mp3",
+   "take": 1,
+   "generation_id": "QJG9UWads9odTbGCmPnP",
+   "sha12": "c926662eaa90"
+  },
+  "frost": {
+   "file": "audio/sfx_frost.mp3",
+   "take": 3,
+   "generation_id": "ggXPKzLQdiCH9XGYUBDr",
+   "sha12": "aa1c87f888cc"
+  },
+  "gale": {
+   "file": "audio/sfx_gale.mp3",
+   "take": 2,
+   "generation_id": "PC6mfREdE3qm9PZaSxrD",
+   "sha12": "351d86f6aba1"
+  },
+  "starfall": {
+   "file": "audio/sfx_starfall.mp3",
+   "take": 1,
+   "generation_id": "itwfOi70apyRDtzJReYp",
+   "sha12": "e437e7e896c1"
+  },
+  "dragon": {
+   "file": "audio/sfx_dragon.mp3",
+   "take": 3,
+   "generation_id": "gnhg13MMToCtwcTJSQKW",
+   "sha12": "5cdf33801823"
+  },
+  "dragondown": {
+   "file": "audio/sfx_dragondown.mp3",
+   "take": 3,
+   "generation_id": "NyoGAaL0z4bNH8xth8fp",
+   "sha12": "bfd3e344d5ab"
+  },
+  "screech": {
+   "file": "audio/sfx_screech.mp3",
+   "take": 2,
+   "generation_id": "AVvI37pZjX96lUHoWFxE",
+   "sha12": "99a2f244ccec"
+  },
+  "horn": {
+   "file": "audio/sfx_horn.mp3",
+   "take": 2,
+   "generation_id": "mX0BgX8omgG7d4gLKqup",
+   "sha12": "f6dc91f8d676"
+  },
+  "roar": {
+   "file": "audio/sfx_roar.mp3",
+   "take": 3,
+   "generation_id": "V9YKhn8X4gs7RyrXPrAK",
+   "sha12": "a9bf36cfe674"
+  },
+  "brood": {
+   "file": "audio/sfx_brood.mp3",
+   "take": 3,
+   "generation_id": "pxKHzcu6DGYT66FekMRO",
+   "sha12": "91cf3e8b2652"
+  },
+  "motes": {
+   "file": "audio/sfx_motes.mp3",
+   "take": 1,
+   "generation_id": "mcm4cqYesBIu0fhoAilO",
+   "sha12": "94142e61a036"
+  },
+  "lance": {
+   "file": "audio/sfx_lance.mp3",
+   "take": 3,
+   "generation_id": "54hID6qsQzOeShAzilWP",
+   "sha12": "911a6cacbc67"
+  },
+  "shatter": {
+   "file": "audio/sfx_shatter.mp3",
+   "take": 1,
+   "generation_id": "rW09XpFqMITDzdLyIFk5",
+   "sha12": "f719c6355863"
+  },
+  "clang": {
+   "file": "audio/sfx_clang.mp3",
+   "take": 3,
+   "generation_id": "xwYnCNqytjrbDT22Xowu",
+   "sha12": "eb6aeb6bbe55"
+  },
+  "streak": {
+   "file": "audio/sfx_streak.mp3",
+   "take": 4,
+   "generation_id": "fZy46OgkbKQT4ER05jtd",
+   "sha12": "00611560678c"
+  },
+  "page": {
+   "file": "audio/sfx_page.mp3",
+   "take": 3,
+   "generation_id": "2r0h8bN8nz5VjswfL2Rg",
+   "sha12": "d0c465f1e2c8"
+  },
+  "omen": {
+   "file": "audio/sfx_omen.mp3",
+   "take": 3,
+   "generation_id": "PcXt3SmD5d5BNeCEKuS5",
+   "sha12": "c2e5d4cedcf4"
+  }
+ }
+}

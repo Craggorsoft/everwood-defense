@@ -24,7 +24,7 @@ func _run() -> void:
 		await get_tree().process_frame
 	check(AudioServer.get_bus_index("Effects") >= 0, "Effects bus exists")
 	check(AudioServer.get_bus_index("Ambience") >= 0, "Ambience bus exists")
-	check(m.sfx.size() == 11, "11 effect streams loaded (got %d)" % m.sfx.size())
+	check(m.sfx.size() == 31, "31 effect streams loaded (got %d)" % m.sfx.size())
 	var all_ok := true
 	for k in m.sfx.keys():
 		if m.sfx[k] == null:

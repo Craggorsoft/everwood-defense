@@ -1237,7 +1237,7 @@ func _advance_prologue() -> void:
 		prologue_text.visible_ratio = 1.0
 		prologue_t = maxf(prologue_t, float(prologue_text.text.length()) / 32.0)
 		return
-	_play("click")
+	_play("page")
 	if prologue_i + 1 < EverwoodStory.PROLOGUE.size():
 		_show_prologue_panel(prologue_i + 1)
 	else:
@@ -1551,6 +1551,8 @@ func _pick_aid(id: String) -> void:
 	logic.next_wave()
 	prev_origin = logic.origin
 	logic.roll_omen(rng)
+	if logic.omen != "":
+		_play("omen")
 	wind = 0.0
 	if logic.omen == "gale":
 		wind = 55.0 if rng.randf() < 0.5 else -55.0
@@ -1853,7 +1855,11 @@ func _setup_audio() -> void:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus_name)
 			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
-	for key in ["arrow", "hit", "crack", "fall", "rock", "bolt", "down", "watcher", "waveclear", "gameover", "click"]:
+	# v2.0 adds 20 dedicated effects (ElevenLabs SFX v3, mastered to the
+	# approved set's soft level) for events that used to borrow "watcher".
+	for key in ["arrow", "hit", "crack", "fall", "rock", "bolt", "down", "watcher", "waveclear", "gameover", "click",
+			"howl", "bite", "catch", "ember", "frost", "gale", "starfall", "dragon", "dragondown", "screech",
+			"horn", "roar", "brood", "motes", "lance", "shatter", "clang", "streak", "page", "omen"]:
 		sfx[key] = load("res://audio/sfx_%s.mp3" % key)
 	for i in range(1, 5):
 		march_notes.append(load("res://audio/sfx_march%d.mp3" % i))
@@ -2559,7 +2565,7 @@ func _award(base: int, at: Vector2) -> int:
 func _streak_hit(at: Vector2) -> void:
 	if logic.register_hit():
 		floats.append({"pos": at + Vector2(-20, -34), "text": "STREAK x%d" % logic.mult(), "color": Color("#ff9a4a"), "ttl": 1.0})
-		_play("waveclear", 1.6)
+		_play("streak")
 	if logic.streak > 0 and logic.streak % streak_spark_at == 0 and logic.omen != "starless" and drops.size() < 3:
 		_spawn_drop(at)
 		floats.append({"pos": at + Vector2(-30, -52), "text": "A SPARK FOR THE STREAK", "color": Color("#ffd98a"), "ttl": 1.2})
@@ -2828,7 +2834,7 @@ func _update_drops(delta: float) -> void:
 		if Rect2(archer_x - 8.0, ARCHER_Y - 4.0, ARCHER_W + 16.0, 62.0).has_point(dp):
 			var caught := String(d["spell"])
 			stored_spell = caught
-			_play("watcher", 1.3)
+			_play("catch")
 			_burst(dp, [SPELLS[caught]["color"], "#ffffff"], 12, 130.0, 2.2, 200.0, 0.5)
 			_ring(dp, 30.0, Color(SPELLS[caught]["color"]))
 			_set_message("Caught a falling spark — %s! %s to cast." % [SPELLS[caught]["name"], _cast_hint()])
@@ -2850,19 +2856,19 @@ func _cast_spell() -> void:
 			_burst(Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y - 4.0), ["#ff9a4a", "#ffd98a", "#ffffff"], 16, 170.0, 2.4, 60.0, 0.55)
 			_ring(Vector2(archer_x + ARCHER_W / 2.0, ARCHER_Y), 34.0, Color("#ff9a4a"))
 			kick_t = 0.16
-			_play("arrow", 0.8)
+			_play("ember")
 			_set_message("Ember Volley — three arrows loosed as one!")
 		"frost":
 			frozen_t = 4.0
 			_flash(Color(0.55, 0.80, 1.0), 0.35)
 			_ring(logic.origin + Vector2(352, 110), 380.0, Color("#7fd4ff"))
-			_play("watcher", 1.15)
+			_play("frost")
 			_burst(Vector2(512, 260), ["#7fd4ff", "#ffffff", "#3f8fd8"], 30, 240.0, 2.4, 60.0, 0.9)
 			_set_message("Frost Nova — the march is frozen where it stands!")
 		"gale":
 			_ring(logic.origin + Vector2(352, 110), 300.0, Color("#9fe8a8"))
 			_burst(logic.origin + Vector2(352, 110), ["#9fe8a8", "#ffffff", "#d8ffe0"], 22, 300.0, 2.2, 0.0, 0.6)
-			_play("watcher", 0.9)
+			_play("gale")
 			if logic.push_back():
 				prev_origin = logic.origin
 				_set_message("Gale Charm — the horde is hurled back!")
@@ -2872,7 +2878,7 @@ func _cast_spell() -> void:
 			starfall_left = 5
 			starfall_t = 0.0
 			_flash(Color(1.0, 0.85, 0.45), 0.25)
-			_play("watcher", 1.45)
+			_play("starfall")
 			_set_message("Starfall — the sky answers!")
 	_update_hud()
 
@@ -2944,7 +2950,7 @@ func _update_dragon(delta: float) -> void:
 				g *= 2.0
 			dragon = {"x": -130.0 if d > 0 else VIEW.x + 12.0, "dir": d, "gold": int(round(g)), "revealed": logic.edwin_eye}
 			_burst(Vector2(clampf(float(dragon["x"]) + 59.0, 10.0, 1014.0), 72.0), KIND_PARTS["dragon"], 10, 90.0, 2.2, 40.0, 0.6)
-			_play("watcher", 0.75)
+			_play("dragon")
 			if logic.edwin_eye:
 				_set_message("Edwin reads it: 'A dragon — that one carries %d gold.'" % int(dragon["gold"]))
 		return
@@ -2954,7 +2960,7 @@ func _update_dragon(delta: float) -> void:
 		dragon_t = rng.randf_range(22.0, 38.0)
 
 func _dragon_down() -> void:
-	_play("watcher", 0.85)
+	_play("dragondown")
 	_hitstop(0.05)
 	var gained: int = dragon["gold"]
 	logic.add_gold(gained)
@@ -3050,7 +3056,7 @@ func _beam_len() -> float:
 func _screech() -> void:
 	# Sound and shake only; the beam does its catching as it descends,
 	# in _update_swooper — step out from under it while it comes down.
-	_play("watcher", 0.6)
+	_play("screech")
 	_shake_it(1.5)
 
 ## Wolf raids (v2.0): from wave 2 a wolf sometimes howls, breaks ranks
@@ -3088,7 +3094,7 @@ func _start_raid() -> void:
 		return
 	raider = {"row": pick.x, "col": pick.y, "x": home.x, "y": home.y, "phase": 0, "t": 0.0, "rock": best, "from": home}
 	floats.append({"pos": home + Vector2(-6, -12), "text": "HOWL!", "color": Color("#ffb070"), "ttl": 0.9})
-	_play("crack", 0.55)
+	_play("howl")
 
 func _update_raider(delta: float) -> void:
 	if raider.is_empty():
@@ -3127,6 +3133,7 @@ func _update_raider(delta: float) -> void:
 			var bites := int(raider.get("bites", 0))
 			if float(raider["t"]) >= 0.25 * float(bites + 1) and bites < 3:
 				raider["bites"] = bites + 1
+				_play("bite", rng.randf_range(0.92, 1.08))
 				var top := 0
 				while top < DefenseLogic.ROCK_H - 1:
 					var any := false
@@ -3188,7 +3195,7 @@ func _finish_boss_death() -> void:
 	var size: Vector2 = d["size"]
 	var pos: Vector2 = d["pos"]
 	var c := pos + size * 0.5
-	_play("fall", 0.8)
+	_play("shatter")
 	_hitstop(0.14)
 	_shake_it(7.0)
 	_flash(Color(1.0, 0.92, 0.75), 0.3)
@@ -3304,7 +3311,7 @@ func _maybe_spawn_boss() -> void:
 	# band from above the sky before it fights.
 	boss["y"] = -size.y - 10.0
 	boss_intro_t = BOSS_INTRO
-	_play("watcher", 0.5)
+	_play("horn")
 
 func _update_boss(delta: float) -> void:
 	if boss.is_empty():
@@ -3447,7 +3454,7 @@ func _release_brood() -> void:
 			"dir": 1.0 if i == 0 else -1.0,
 			"t": rng.randf_range(0.0, 6.28),
 		})
-	_play("watcher", 1.1)
+	_play("brood")
 	floats.append({"pos": Vector2(float(boss["x"]) + size.x * 0.5 - 30.0, float(boss["y"]) + size.y + 8.0), "text": "HER BROOD!", "color": Color("#ffb84a"), "ttl": 1.1})
 
 func _update_brood(delta: float) -> void:
@@ -3539,12 +3546,12 @@ func _release_motes() -> void:
 			"dir": 1.0 if i == 0 else -1.0,
 			"t": rng.randf_range(0.0, 6.28),
 		})
-	_play("watcher", 1.6)
+	_play("motes")
 	floats.append({"pos": Vector2(float(boss["x"]) + size.x * 0.5 - 32.0, float(boss["y"]) + size.y + 6.0), "text": "GEM MOTES", "color": Color("#8ff5e4"), "ttl": 1.0})
 
 func _spawn_lance(x: float) -> void:
 	lances.append({"x": clampf(x, 30.0, VIEW.x - 30.0), "t": 0.75})
-	_play("watcher", 1.2)
+	_play("lance")
 
 func _update_lances(delta: float) -> void:
 	var keep: Array = []
@@ -3584,7 +3591,7 @@ func _update_warden(delta: float, slow: float, enraged: bool) -> void:
 		boss["shield"] = not bool(boss["shield"])
 		boss["shield_t"] = 2.2 if bool(boss["shield"]) else rng.randf_range(4.2, 5.4)
 		if bool(boss["shield"]):
-			_play("crack") # the shield comes up with a clang
+			_play("clang") # the shield comes up with a clang
 	# Three-bolt spreads while the shield is down
 	if not bool(boss["shield"]):
 		boss["fire_t"] = float(boss["fire_t"]) - delta * slow
@@ -3657,7 +3664,7 @@ func _hit_boss(p: Vector2) -> void:
 			boss["phase_invuln"] = 1.0
 			if ph == 3:
 				boss["crack_stage"] = 1
-			_play("watcher", 0.55)
+			_play("roar")
 			_hitstop(0.1)
 			var bc := Vector2(float(boss["x"]) + float(boss["size"].x) * 0.5, float(boss["y"]) + float(boss["size"].y) * 0.5)
 			_ring(bc, 120.0, Color("#3fd8c2"))
