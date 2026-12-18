@@ -1752,6 +1752,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 	var quit_btn := Button.new()
 	quit_btn.text = "EXIT TO DESKTOP"
 	quit_btn.pressed.connect(func(): _save_settings(); get_tree().quit())
+	quit_btn.visible = not OS.has_feature("web")   # a browser tab has no desktop to exit to
 	vb.add_child(quit_btn)
 	_wrap_labels(menu_panel)
 	menu_panel.visible = false
@@ -1791,6 +1792,11 @@ func _load_settings() -> void:
 	if cf.load("user://defense.cfg") == OK:
 		for k in settings.keys():
 			settings[k] = cf.get_value("settings", k, settings[k])
+	# Web build: browsers refuse fullscreen until the player clicks, so a
+	# browser session always opens windowed; the menu toggle (a click)
+	# still takes it fullscreen.
+	if OS.has_feature("web"):
+		settings["fullscreen"] = false
 	logic.difficulty = str(settings["difficulty"])
 	_apply_keybinds()
 
