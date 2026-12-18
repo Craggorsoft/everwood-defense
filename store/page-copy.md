@@ -59,7 +59,10 @@ will not say. Neither will we.
   Ledger of high scores.
 - **The cabinet.** A carved wooden bezel and a CRT filter frame
   the screen (both can be switched off), with a video splash and
-  an original orchestral score, "Night Watch."
+  an original orchestral score that follows the night: a title
+  theme, "Night Watch" for the early waves, a darker pre-dawn
+  turn, boss fights, a campfire between waves, a dawn victory
+  and an endless-mode march.
 - **Yours to set up.** Rebindable keys, full gamepad support
   (menus included), screen-shake and flash toggles, separate
   music/effects volume.

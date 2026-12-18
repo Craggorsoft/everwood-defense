@@ -32,10 +32,30 @@ func _run() -> void:
 	check(all_ok, "no null streams")
 	check(m.amb_player.stream != null and m.amb_player.stream.loop, "ambience stream loaded and looping")
 	check(m.amb_player.playing, "ambience playing on fresh profile (sound default on)")
-	# Music (v1.1): the Night Watch score rides the Ambience bus beside it
+	# Music: the current score rides the Ambience bus beside the ambience bed
 	check(m.music_player != null and m.music_player.stream != null and m.music_player.stream.loop, "music stream loaded and looping")
 	check(m.music_player.bus == "Ambience", "music player rides the Ambience bus")
 	check(m.music_player.playing, "music playing on fresh profile (sound default on)")
+	# Music director (v2.0): one score per game state, crossfaded between two players
+	check(m.music_tracks.size() == 8, "8 music tracks loaded (got %d)" % m.music_tracks.size())
+	check(m.music_players.size() == 2, "two music players for crossfades")
+	for k in ["title", "predawn", "boss", "camp", "endless"]:
+		check(m.music_tracks.has(k) and m.music_tracks[k].loop, "%s track loops" % k)
+	for k in ["victory", "gameover"]:
+		check(m.music_tracks.has(k) and not m.music_tracks[k].loop, "%s track plays once" % k)
+	var saved_state: int = m.state
+	m.state = m.State.WAVE_CLEAR
+	m._update_music()
+	check(m.music_key == "camp" and m.music_player.stream == m.music_tracks["camp"], "wave clear crossfades to the camp track")
+	check(m.music_player.playing, "camp track playing")
+	m.state = m.State.GAME_OVER
+	m._update_music()
+	check(m.music_key == "gameover" and m.music_player.stream == m.music_tracks["gameover"], "game over plays the game-over sting")
+	m.state = m.State.VICTORY
+	check(m._music_key_for_state() == "victory", "victory picks the dawn track")
+	m.state = saved_state
+	m._update_music()
+	check(m.music_player.stream.loop, "back on a looping track after returning to the menu")
 	var fx_db := AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Effects"))
 	check(absf(fx_db - linear_to_db(0.6)) < 0.6, "Effects bus at slider 6 default (%.1f dB)" % fx_db)
 	m.settings["sound"] = false

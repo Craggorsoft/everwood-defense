@@ -91,6 +91,7 @@ func _run() -> void:
 	_joy(JOY_BUTTON_DPAD_DOWN)
 	await _frames(4)
 	check(_focus(game) == game.amb_slider, "D-pad Down steps to the Ambience slider")
+	game.amb_slider.value = 5   # mid-scale, so a saved profile at the top can't pin it
 	var amb0: int = int(game.settings["ambience"])
 	_joy(JOY_BUTTON_DPAD_RIGHT)
 	await _frames(4)

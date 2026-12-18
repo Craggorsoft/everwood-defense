@@ -1,0 +1,93 @@
+{
+ "model": "eleven_music_v2_5",
+ "generated": "2026-12-18",
+ "credits_used": 7408,
+ "mastering": "loops trimmed to the steady region, equal-power tail-into-head crossfade (4 s; predawn 8 s, endless 6 s), -22..-23.5 LUFS, ceiling -6 dBFS, Vorbis q5; one-shots get a 1.5 s tail fade",
+ "tracks": {
+  "title": {
+   "file": "music_title.ogg",
+   "plays": "Title screen and menus",
+   "kind": "loop",
+   "seconds": 84.0,
+   "sha12": "a7f5400cb223",
+   "take": "title_2",
+   "generation_id": "iS5j4F30cqBhOnV1VsW6",
+   "alternate_take": "title_1",
+   "alternate_generation_id": "HGZyZhcAsraK7WJNE0kd"
+  },
+  "night": {
+   "file": "music_night_watch.mp3",
+   "plays": "Waves 1-6 (kept: Night Watch)",
+   "kind": "loop",
+   "seconds": 85.0,
+   "sha12": "28ec5ef01c08",
+   "note": "v1.1 track, unchanged"
+  },
+  "predawn": {
+   "file": "music_predawn.ogg",
+   "plays": "Waves 7-11",
+   "kind": "loop",
+   "seconds": 78.0,
+   "sha12": "5b19c1e95f8e",
+   "take": "predawn_1",
+   "generation_id": "BrNu0kUF8CaqPqFwtgkJ",
+   "alternate_take": "predawn_2",
+   "alternate_generation_id": "kp4KPFf6jz17biK396TT"
+  },
+  "boss": {
+   "file": "music_boss.ogg",
+   "plays": "Boss fights (waves 3, 6, 9, 12)",
+   "kind": "loop",
+   "seconds": 71.0,
+   "sha12": "f410c9dc5465",
+   "take": "boss_2",
+   "generation_id": "oE0QFIEKxuous0LakGPm",
+   "alternate_take": "boss_1",
+   "alternate_generation_id": "VcYEA5fOcmoWne6yeBbU"
+  },
+  "camp": {
+   "file": "music_camp.ogg",
+   "plays": "Between waves and the companion-aid pick",
+   "kind": "loop",
+   "seconds": 65.0,
+   "sha12": "b2390e0e4e2a",
+   "take": "camp_2",
+   "generation_id": "GV74JlUYoigzuWMFbSGr",
+   "alternate_take": "camp_1",
+   "alternate_generation_id": "SZJZBCLFWJpRO980xhTa"
+  },
+  "endless": {
+   "file": "music_endless.ogg",
+   "plays": "Endless mode (wave 13+)",
+   "kind": "loop",
+   "seconds": 65.0,
+   "sha12": "2900560f4167",
+   "take": "endless_1",
+   "generation_id": "DtobPWEuPmoHFljEfvdB",
+   "alternate_take": "endless_2",
+   "alternate_generation_id": "Fs45rSXtj4CQ4IV47Gax"
+  },
+  "victory": {
+   "file": "music_victory.ogg",
+   "plays": "Dawn victory after wave 12",
+   "kind": "one-shot",
+   "seconds": 60.0,
+   "sha12": "0ec35c730c6c",
+   "take": "victory_1",
+   "generation_id": "5JNPsCZD3gyw9M2UtsIp",
+   "alternate_take": "victory_2",
+   "alternate_generation_id": "VQWvsP19BFJ5sTSfjcAe"
+  },
+  "gameover": {
+   "file": "music_gameover.ogg",
+   "plays": "Game over",
+   "kind": "one-shot",
+   "seconds": 14.0,
+   "sha12": "58a24c4d6539",
+   "take": "gameover_2",
+   "generation_id": "JtXjOvDtmnJKyRuRWjMo",
+   "alternate_take": "gameover_1",
+   "alternate_generation_id": "Bag5CT9RrR0hBgWbgMzo"
+  }
+ }
+}

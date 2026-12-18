@@ -11,7 +11,8 @@ extends Node2D
 ## pack-train prices, and omens in the endless watch. Feel: hit-stop,
 ## death squashes, neighbour flinches, a breathing formation, boss name
 ## cards and descents, boss death ceremonies that shatter the sprite, a
-## fallen-archer beat and a relief beam, and pitch-varied sound. Story:
+## fallen-archer beat and a relief beam, pitch-varied sound, and a
+## score that crossfades with the game state (_update_music). Story:
 ## a four-panel prologue, a named captain, carved companion medallions
 ## with voiced lines between waves, boss arrival and fall lines, watch
 ## names through the night, and Vaelith lore in the endless watch.
@@ -251,6 +252,16 @@ var fx_players: Array[AudioStreamPlayer] = []
 var fx_i := 0
 var amb_player: AudioStreamPlayer
 var music_player: AudioStreamPlayer
+var music_players: Array[AudioStreamPlayer] = []
+var music_tracks := {}
+var music_key := ""
+var music_tween: Tween = null
+const MUSIC_FILES := {
+	"title": "music_title.ogg", "night": "music_night_watch.mp3", "predawn": "music_predawn.ogg",
+	"boss": "music_boss.ogg", "camp": "music_camp.ogg", "victory": "music_victory.ogg",
+	"endless": "music_endless.ogg", "gameover": "music_gameover.ogg",
+}
+const MUSIC_ONESHOT := ["victory", "gameover"]
 var rock_sfx_t := 0.0
 
 var tex := {} # kind -> Array[Texture2D] frames; "archer" single
@@ -1881,12 +1892,26 @@ func _setup_audio() -> void:
 	# Runway (eleven-music-v2.5), the designer's pick of three candidates,
 	# mastered to a seamless 85 s loop at bed level (RMS -25 dB) so the
 	# march stays the heartbeat. Rides the Ambience bus and its slider.
-	music_player = AudioStreamPlayer.new()
-	music_player.bus = "Ambience"
-	var music_stream: AudioStreamMP3 = load("res://audio/music_night_watch.mp3")
-	music_stream.loop = true
-	music_player.stream = music_stream
-	add_child(music_player)
+	# v2.0: a score per game state. Night Watch still carries waves 1-6;
+	# new ElevenLabs Music v2.5 tracks cover the title, waves 7-12, bosses,
+	# the camp between waves, victory, the endless watch and game over.
+	# Two players crossfade; music_player is always the live one.
+	for key in MUSIC_FILES:
+		var path := "res://audio/%s" % str(MUSIC_FILES[key])
+		if ResourceLoader.exists(path):
+			var st: AudioStream = load(path)
+			st.set("loop", not (key in MUSIC_ONESHOT))
+			music_tracks[key] = st
+	for i in 2:
+		var mp := AudioStreamPlayer.new()
+		mp.bus = "Ambience"
+		mp.volume_db = -60.0
+		add_child(mp)
+		music_players.append(mp)
+	music_player = music_players[0]
+	music_key = _music_key_for_state()
+	music_player.stream = music_tracks.get(music_key, music_tracks.get("night"))
+	music_player.volume_db = 0.0
 	_apply_audio_settings()
 	if bool(settings["sound"]):
 		amb_player.play()
@@ -1906,10 +1931,53 @@ func _apply_audio_settings() -> void:
 		elif not bool(settings["sound"]) and amb_player.playing:
 			amb_player.stop()
 	if music_player:
-		if bool(settings["sound"]) and not music_player.playing:
+		if bool(settings["sound"]) and not music_player.playing and not (music_key in MUSIC_ONESHOT):
+			music_player.volume_db = 0.0
 			music_player.play()
-		elif not bool(settings["sound"]) and music_player.playing:
-			music_player.stop()
+		elif not bool(settings["sound"]):
+			for mp in music_players:
+				mp.stop()
+
+## Which score the current moment wants (v2.0).
+func _music_key_for_state() -> String:
+	match state:
+		State.PLAYING:
+			if not boss.is_empty() or boss_intro_t > 0.0 or not boss_dying.is_empty():
+				return "boss"
+			if logic != null and logic.wave > 12:
+				return "endless"
+			if logic != null and logic.wave >= 7:
+				return "predawn"
+			return "night"
+		State.WAVE_CLEAR, State.AID_PICK:
+			return "camp"
+		State.VICTORY:
+			return "victory"
+		State.GAME_OVER:
+			return "gameover"
+	return "title"
+
+## Crossfade to the score for the current state when it changes.
+func _update_music() -> void:
+	var key := _music_key_for_state()
+	if key == music_key or music_players.size() < 2:
+		return
+	music_key = key
+	var old := music_player
+	var nw: AudioStreamPlayer = music_players[1] if old == music_players[0] else music_players[0]
+	if music_tween != null and music_tween.is_valid():
+		music_tween.kill()
+	nw.stop()
+	nw.stream = music_tracks.get(key, music_tracks.get("night"))
+	nw.volume_db = -40.0
+	music_player = nw
+	if bool(settings["sound"]):
+		nw.play()
+	var fast := key in MUSIC_ONESHOT or key == "boss"
+	music_tween = create_tween().set_parallel(true)
+	music_tween.tween_property(nw, "volume_db", 0.0, 0.5 if fast else 1.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	music_tween.tween_property(old, "volume_db", -60.0, 0.6 if fast else 1.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	music_tween.chain().tween_callback(old.stop)
 
 ## v2.0: every play rides a pitch — the event's own (so the shared
 ## shimmer reads differently as a dragon, a catch, a screech or a phase
@@ -2357,6 +2425,7 @@ func _try_fire() -> void:
 
 func _process(delta: float) -> void:
 	time_s += delta
+	_update_music()
 	if rock_sfx_t > 0.0:
 		rock_sfx_t -= delta
 	if message_t > 0.0:
